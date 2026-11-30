@@ -25,6 +25,7 @@ import (
 	"github.com/pdfrg/must/internal/models"
 	"github.com/pdfrg/must/internal/playlist"
 	"github.com/pdfrg/must/internal/scanner"
+	"github.com/pdfrg/must/internal/tui/modals"
 
 	"github.com/dhowden/tag"
 	"github.com/dhowden/tag/mbz"
@@ -241,10 +242,13 @@ func readTrackFromFile(path string) models.Track {
 	return t
 }
 
-func subsonicSearchCmd(client *api.SubsonicClient, query string) tea.Cmd {
+func subsonicSearchCmd(
+	client *api.SubsonicClient, query string, content modals.ContentKind,
+	albumIDs, singlesIDs []int,
+) tea.Cmd {
 	return func() tea.Msg {
 		if client == nil {
-			return subsonicSearchResultsMsg{err: fmt.Errorf("subsonic not configured")}
+			return subsonicSearchResultsMsg{err: fmt.Errorf("subsonic not configured"), query: query, content: content}
 		}
 
 		field, fieldVal := parseQueryPrefix(query)
@@ -254,33 +258,39 @@ func subsonicSearchCmd(client *api.SubsonicClient, query string) tea.Cmd {
 			normalized = "title"
 		}
 
+		if content == modals.ContentPlaylists {
+			return subsonicPlaylistContentSearch(client, query, normalized, fieldVal, singlesIDs)
+		}
+
 		switch normalized {
 		case "title":
-			result, err := client.Search3(fieldVal, 0, 0, 50)
+			result, err := client.Search3Filtered(fieldVal, 0, 0, 50, albumIDs)
 			if err != nil {
-				return subsonicSearchResultsMsg{err: err, query: query}
+				return subsonicSearchResultsMsg{err: err, query: query, content: content}
 			}
 			tracks := client.ChildrenToTracks(result.Song)
 			return subsonicSearchResultsMsg{
-				tracks: tracks, query: query,
+				tracks: tracks, query: query, content: content,
 			}
 
 		case "genre":
-			songs, err := client.GetSongsByGenre(fieldVal, 50)
+			songs, err := client.GetSongsByGenreFiltered(fieldVal, 50, albumIDs)
 			if err != nil {
-				return subsonicSearchResultsMsg{err: err, query: query}
+				return subsonicSearchResultsMsg{err: err, query: query, content: content}
 			}
-			albums, err := client.GetAlbumList2("byGenre", 0, 0, 20, fieldVal)
+			albums, err := client.GetAlbumList2Filtered("byGenre", 0, 0, 20, fieldVal, albumIDs)
 			if err != nil {
 				return subsonicSearchResultsMsg{
-					tracks: client.ChildrenToTracks(songs),
-					query:  query,
+					tracks:  client.ChildrenToTracks(songs),
+					query:   query,
+					content: content,
 				}
 			}
 			return subsonicSearchResultsMsg{
-				tracks: client.ChildrenToTracks(songs),
-				albums: albums,
-				query:  query,
+				tracks:  client.ChildrenToTracks(songs),
+				albums:  albums,
+				query:   query,
+				content: content,
 			}
 
 		case "year":
@@ -290,15 +300,15 @@ func subsonicSearchCmd(client *api.SubsonicClient, query string) tea.Cmd {
 			}
 			if yearMin == 0 {
 				return subsonicSearchResultsMsg{
-					err: fmt.Errorf("invalid year: %s", fieldVal), query: query,
+					err: fmt.Errorf("invalid year: %s", fieldVal), query: query, content: content,
 				}
 			}
 			if yearMax < yearMin {
 				yearMax = yearMin
 			}
-			albums, err := client.GetAlbumList2("byYear", yearMin, yearMax, 50, "")
+			albums, err := client.GetAlbumList2Filtered("byYear", yearMin, yearMax, 50, "", albumIDs)
 			if err != nil {
-				return subsonicSearchResultsMsg{err: err, query: query}
+				return subsonicSearchResultsMsg{err: err, query: query, content: content}
 			}
 			var allTracks []models.Track
 			for _, a := range albums {
@@ -309,35 +319,36 @@ func subsonicSearchCmd(client *api.SubsonicClient, query string) tea.Cmd {
 				allTracks = append(allTracks, client.AlbumToTracks(album)...)
 			}
 			return subsonicSearchResultsMsg{
-				tracks: allTracks,
-				albums: albums,
-				query:  query,
+				tracks:  allTracks,
+				albums:  albums,
+				query:   query,
+				content: content,
 			}
 
 		case "artist":
-			result, err := client.Search3(fieldVal, 3, 30, 100)
+			result, err := client.Search3Filtered(fieldVal, 3, 30, 100, albumIDs)
 			if err != nil {
-				return subsonicSearchResultsMsg{err: err, query: query}
+				return subsonicSearchResultsMsg{err: err, query: query, content: content}
 			}
 			tracks := client.ChildrenToTracks(result.Song)
 			return subsonicSearchResultsMsg{
-				tracks: tracks, artists: result.Artist, albums: result.Album, query: query,
+				tracks: tracks, artists: result.Artist, albums: result.Album, query: query, content: content,
 			}
 
 		case "album":
-			result, err := client.Search3(fieldVal, 0, 3, 50)
+			result, err := client.Search3Filtered(fieldVal, 0, 3, 50, albumIDs)
 			if err != nil {
-				return subsonicSearchResultsMsg{err: err, query: query}
+				return subsonicSearchResultsMsg{err: err, query: query, content: content}
 			}
 			tracks := client.ChildrenToTracks(result.Song)
 			return subsonicSearchResultsMsg{
-				tracks: tracks, artists: result.Artist, albums: result.Album, query: query,
+				tracks: tracks, artists: result.Artist, albums: result.Album, query: query, content: content,
 			}
 
 		case "playlist":
 			playlists, err := client.GetPlaylists()
 			if err != nil {
-				return subsonicSearchResultsMsg{err: err, query: query}
+				return subsonicSearchResultsMsg{err: err, query: query, content: content}
 			}
 			var matched []api.PlaylistInfo
 			for _, p := range playlists {
@@ -345,16 +356,16 @@ func subsonicSearchCmd(client *api.SubsonicClient, query string) tea.Cmd {
 					matched = append(matched, p)
 				}
 			}
-			return subsonicSearchResultsMsg{playlists: matched, query: query}
+			return subsonicSearchResultsMsg{playlists: matched, query: query, content: content}
 
 		default:
-			result, err := client.Search3(query, 5, 10, 50)
+			result, err := client.Search3Filtered(query, 5, 10, 50, albumIDs)
 			if err != nil {
-				return subsonicSearchResultsMsg{err: err, query: query}
+				return subsonicSearchResultsMsg{err: err, query: query, content: content}
 			}
 			tracks := client.ChildrenToTracks(result.Song)
 			msg := subsonicSearchResultsMsg{
-				tracks: tracks, artists: result.Artist, albums: result.Album, query: query,
+				tracks: tracks, artists: result.Artist, albums: result.Album, query: query, content: content,
 			}
 			if playlists, perr := client.GetPlaylists(); perr == nil {
 				for _, p := range playlists {
@@ -368,13 +379,68 @@ func subsonicSearchCmd(client *api.SubsonicClient, query string) tea.Cmd {
 	}
 }
 
-func subsonicArtistsCmd(client *api.SubsonicClient) tea.Cmd {
+func subsonicPlaylistContentSearch(
+	client *api.SubsonicClient, rawQuery, field, fieldVal string, singlesIDs []int,
+) tea.Msg {
+	if field == "playlist" {
+		playlists, err := client.GetPlaylists()
+		if err != nil {
+			return subsonicSearchResultsMsg{err: err, query: rawQuery, content: modals.ContentPlaylists}
+		}
+		var matched []api.PlaylistInfo
+		for _, p := range playlists {
+			if strings.Contains(strings.ToLower(p.Name), strings.ToLower(fieldVal)) {
+				matched = append(matched, p)
+			}
+		}
+		return subsonicSearchResultsMsg{playlists: matched, query: rawQuery, content: modals.ContentPlaylists}
+	}
+
+	query := rawQuery
+	if field != "" {
+		query = fieldVal
+	}
+	var songs []api.Child
+	var err error
+	if field == "genre" {
+		songs, err = client.GetSongsByGenreFiltered(fieldVal, 50, singlesIDs)
+	} else {
+		var result *api.SearchResult3
+		result, err = client.Search3Filtered(query, 0, 0, 50, singlesIDs)
+		if result != nil {
+			songs = result.Song
+		}
+	}
+	if err != nil {
+		return subsonicSearchResultsMsg{err: err, query: rawQuery, content: modals.ContentPlaylists}
+	}
+	msg := subsonicSearchResultsMsg{
+		tracks:  client.ChildrenToTracks(songs),
+		query:   rawQuery,
+		content: modals.ContentPlaylists,
+	}
+	if field == "" {
+		if playlists, perr := client.GetPlaylists(); perr == nil {
+			for _, p := range playlists {
+				if strings.Contains(strings.ToLower(p.Name), strings.ToLower(rawQuery)) {
+					msg.playlists = append(msg.playlists, p)
+				}
+			}
+		}
+	}
+	return msg
+}
+
+func subsonicArtistsCmd(client *api.SubsonicClient, libraryIDs []int) tea.Cmd {
 	return func() tea.Msg {
 		if client == nil {
 			return subsonicArtistsMsg{err: fmt.Errorf("subsonic not configured")}
 		}
-		artists, err := client.GetArtists()
+		artists, err := client.GetArtistsFiltered(libraryIDs)
 		if err != nil {
+			if api.IsDataNotFound(err) {
+				return subsonicArtistsMsg{}
+			}
 			return subsonicArtistsMsg{err: err}
 		}
 		var flat []api.ArtistID3
@@ -411,17 +477,26 @@ func subsonicPlaylistTracksCmd(client *api.SubsonicClient, playlistID string) te
 	}
 }
 
-func subsonicArtistPlayCmd(client *api.SubsonicClient, artistID string) tea.Cmd {
+func subsonicArtistPlayCmd(
+	client *api.SubsonicClient, artistID string, albumIDs []int, albumIndex map[string]struct{},
+) tea.Cmd {
 	return func() tea.Msg {
 		if client == nil {
 			return subsonicAlbumTracksMsg{err: fmt.Errorf("subsonic not configured")}
+		}
+		if albumIndex == nil && len(albumIDs) > 0 {
+			var err error
+			albumIndex, err = fetchAlbumIndex(client, albumIDs)
+			if err != nil {
+				return subsonicAlbumTracksMsg{err: err}
+			}
 		}
 		artist, err := client.GetArtist(artistID)
 		if err != nil {
 			return subsonicAlbumTracksMsg{err: err}
 		}
 		var allTracks []models.Track
-		for _, album := range artist.Album {
+		for _, album := range filterAlbumsByIndex(artist.Album, albumIndex) {
 			albumDetail, err := client.GetAlbum(album.ID)
 			if err != nil {
 				continue
@@ -432,7 +507,9 @@ func subsonicArtistPlayCmd(client *api.SubsonicClient, artistID string) tea.Cmd 
 	}
 }
 
-func subsonicArtistAlbumsCmd(client *api.SubsonicClient, artistID string) tea.Cmd {
+func subsonicArtistAlbumsCmd(
+	client *api.SubsonicClient, artistID string, albumIndex map[string]struct{},
+) tea.Cmd {
 	return func() tea.Msg {
 		if client == nil {
 			return subsonicArtistAlbumsMsg{err: fmt.Errorf("subsonic not configured")}
@@ -441,8 +518,24 @@ func subsonicArtistAlbumsCmd(client *api.SubsonicClient, artistID string) tea.Cm
 		if err != nil {
 			return subsonicArtistAlbumsMsg{err: err}
 		}
-		return subsonicArtistAlbumsMsg{artistID: artistID, albums: artist.Album}
+		return subsonicArtistAlbumsMsg{
+			artistID: artistID,
+			albums:   filterAlbumsByIndex(artist.Album, albumIndex),
+		}
 	}
+}
+
+func filterAlbumsByIndex(albums []api.AlbumID3, index map[string]struct{}) []api.AlbumID3 {
+	if index == nil {
+		return albums
+	}
+	out := make([]api.AlbumID3, 0, len(albums))
+	for _, album := range albums {
+		if _, ok := index[album.ID]; ok {
+			out = append(out, album)
+		}
+	}
+	return out
 }
 
 func subsonicAlbumTracksCmd(client *api.SubsonicClient, albumID string) tea.Cmd {
@@ -472,12 +565,12 @@ func subsonicGenresCmd(client *api.SubsonicClient) tea.Cmd {
 	}
 }
 
-func subsonicGenreAlbumsCmd(client *api.SubsonicClient, genreName string) tea.Cmd {
+func subsonicGenreAlbumsCmd(client *api.SubsonicClient, genreName string, libraryIDs []int) tea.Cmd {
 	return func() tea.Msg {
 		if client == nil {
 			return subsonicGenreAlbumsMsg{err: fmt.Errorf("subsonic not configured")}
 		}
-		albums, err := client.GetAlbumList2("byGenre", 0, 0, 500, genreName)
+		albums, err := client.GetAlbumList2Filtered("byGenre", 0, 0, 500, genreName, libraryIDs)
 		if err != nil {
 			return subsonicGenreAlbumsMsg{genreName: genreName, err: err}
 		}
@@ -485,17 +578,58 @@ func subsonicGenreAlbumsCmd(client *api.SubsonicClient, genreName string) tea.Cm
 	}
 }
 
-func subsonicStarredCmd(client *api.SubsonicClient) tea.Cmd {
+func subsonicStarredCmd(client *api.SubsonicClient, libraryIDs []int) tea.Cmd {
 	return func() tea.Msg {
 		if client == nil {
 			return subsonicStarredMsg{err: fmt.Errorf("subsonic not configured")}
 		}
-		songs, err := client.GetStarred2()
+		songs, err := client.GetStarred2Filtered(libraryIDs)
 		if err != nil {
 			return subsonicStarredMsg{err: err}
 		}
 		return subsonicStarredMsg{tracks: client.ChildrenToTracks(songs)}
 	}
+}
+
+func subsonicMusicFoldersCmd(client *api.SubsonicClient) tea.Cmd {
+	return func() tea.Msg {
+		if client == nil {
+			return subsonicMusicFoldersMsg{err: fmt.Errorf("subsonic not configured")}
+		}
+		folders, err := client.GetMusicFolders()
+		return subsonicMusicFoldersMsg{folders: folders, err: err}
+	}
+}
+
+func subsonicAlbumIndexCmd(client *api.SubsonicClient, libraryIDs []int) tea.Cmd {
+	return func() tea.Msg {
+		ids, err := fetchAlbumIndex(client, libraryIDs)
+		return subsonicAlbumIndexMsg{ids: ids, err: err}
+	}
+}
+
+func fetchAlbumIndex(client *api.SubsonicClient, libraryIDs []int) (map[string]struct{}, error) {
+	if client == nil {
+		return nil, fmt.Errorf("subsonic not configured")
+	}
+	if len(libraryIDs) == 0 {
+		return nil, fmt.Errorf("no album libraries configured")
+	}
+	const pageSize = 500
+	ids := make(map[string]struct{})
+	for offset := 0; ; offset += pageSize {
+		albums, err := client.GetAlbumList2PageFiltered("alphabeticalByName", offset, pageSize, libraryIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, album := range albums {
+			ids[album.ID] = struct{}{}
+		}
+		if len(albums) < pageSize {
+			break
+		}
+	}
+	return ids, nil
 }
 
 func loadSubsonicAlbumArtCmd(renderer *imgpkg.Renderer, client *api.SubsonicClient, track models.Track) tea.Cmd {
@@ -998,7 +1132,12 @@ func (m *Model) randomLocalAlbumTracks() ([]models.Track, error) {
 }
 
 func (m *Model) randomSubsonicAlbumTracks() ([]models.Track, error) {
-	albums, err := m.subsonicClient.GetAlbumList2("random", 0, 0, 1, "")
+	if m.separationActive && !m.contentLibraryUsable(modals.ContentAlbums) {
+		return nil, fmt.Errorf("album library configuration is invalid")
+	}
+	albums, err := m.subsonicClient.GetAlbumList2Filtered(
+		"random", 0, 0, 1, "", m.libraryIDsForContent(modals.ContentAlbums),
+	)
 	if err != nil {
 		return nil, err
 	}

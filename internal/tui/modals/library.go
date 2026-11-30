@@ -120,6 +120,8 @@ type Library struct {
 	enqueueNextMode     bool
 	albumSort           string
 	source              SearchSource
+	content             ContentKind
+	separationActive    bool
 
 	subsonicBadge string
 
@@ -179,6 +181,70 @@ func (l *Library) SetMouseFocusOnHover(enabled bool) {
 }
 
 func (l *Library) SetSubsonicBadge(badge string) { l.subsonicBadge = badge }
+
+func (l *Library) Content() ContentKind {
+	if l.browseMode == BrowsePlaylists {
+		return ContentPlaylists
+	}
+	if l.content == ContentPlaylists {
+		return ContentPlaylists
+	}
+	return ContentAlbums
+}
+
+func (l *Library) SeparationActive() bool { return l.separationActive }
+
+func (l *Library) SetSeparation(active bool) {
+	if l.separationActive == active {
+		return
+	}
+	l.separationActive = active
+	if !active {
+		l.content = ContentAlbums
+		if l.browseMode == BrowsePlaylists {
+			l.browseMode = BrowseArtists
+			l.applySourceFilter()
+		}
+		return
+	}
+	if l.browseMode == BrowsePlaylists {
+		l.content = ContentPlaylists
+	}
+}
+
+func (l *Library) switchContent(content ContentKind) {
+	if l.Content() == content {
+		return
+	}
+	l.filterText = ""
+	l.filtering = false
+	l.baseTracks = nil
+	l.focusPane = FocusArtists
+	l.albums = nil
+	l.allAlbums = nil
+	l.albumTracks = nil
+	l.albumCursor = 0
+	l.albumScrollOffset = 0
+	l.trackCursor = 0
+	l.trackScrollOffset = 0
+	l.PendingFetchArtistID = ""
+	l.PendingFetchAlbumID = ""
+	l.PendingFetchGenreName = ""
+	l.PendingFetchPlaylistID = ""
+
+	switch content {
+	case ContentPlaylists:
+		l.content = ContentPlaylists
+		l.browseMode = BrowsePlaylists
+		l.filteredArtists = nil
+		l.loadPlaylists()
+	default:
+		l.content = ContentAlbums
+		l.browseMode = BrowseArtists
+		l.filteredArtists = nil
+		l.applySourceFilter()
+	}
+}
 
 func (l *Library) SetAlbumSort(sort string) {
 	l.albumSort = sort
@@ -1040,6 +1106,24 @@ func (l *Library) updateBrowseMode(msg tea.KeyPressMsg) tea.Cmd {
 		cmd := l.handleEnqueue()
 		l.enqueueNextMode = false
 		return cmd
+	case "alt+a":
+		if !l.separationActive {
+			return nil
+		}
+		if l.favoritesOnly {
+			l.exitFavorites()
+		}
+		l.switchContent(ContentAlbums)
+		return nil
+	case "alt+p":
+		if !l.separationActive {
+			return nil
+		}
+		if l.favoritesOnly {
+			l.exitFavorites()
+		}
+		l.switchContent(ContentPlaylists)
+		return nil
 	case "g":
 		if l.favoritesOnly {
 			l.exitFavorites()
@@ -1634,6 +1718,32 @@ func (l *Library) focusRight() {
 }
 
 func (l *Library) toggleBrowseMode() {
+	if l.separationActive {
+		if l.Content() == ContentPlaylists {
+			return
+		}
+		l.filterText = ""
+		l.filtering = false
+		l.baseTracks = nil
+		l.focusPane = FocusArtists
+		l.albums = nil
+		l.allAlbums = nil
+		l.albumTracks = nil
+		l.albumCursor = 0
+		l.albumScrollOffset = 0
+		l.trackCursor = 0
+		l.trackScrollOffset = 0
+		if l.browseMode == BrowseGenres {
+			l.browseMode = BrowseArtists
+			l.filteredArtists = nil
+			l.applySourceFilter()
+		} else {
+			l.browseMode = BrowseGenres
+			l.loadGenres()
+		}
+		return
+	}
+
 	l.filterText = ""
 	l.filtering = false
 	l.baseTracks = nil
@@ -1872,27 +1982,41 @@ func (l Library) renderTopBar() string {
 	} else if l.browseMode == BrowsePlaylists {
 		modeLabel = "playlists"
 	}
+
+	prefix := ""
+	if l.separationActive {
+		prefix = renderContentTabs(l.styles, l.Content(), l.width)
+	}
+	suffix := ""
+	if !l.separationActive || l.Content() != ContentPlaylists {
+		suffix = fmt.Sprintf("   [%s]", modeLabel)
+	}
+
 	if l.favoritesOnly {
-		return l.styles.AccentStyle.Render("[\u2b50 favorites]") +
-			l.styles.MutedStyle.Render(fmt.Sprintf(" [%s] (ctrl+f to leave)", modeLabel)) + "\n"
+		return prefix + l.styles.AccentStyle.Render("[\u2b50 favorites]") +
+			l.styles.MutedStyle.Render(suffix+" (ctrl+f to leave)") + "\n"
 	}
 	if l.filtering {
 		filterDisplay := l.filterText
 		if len(filterDisplay) > 30 {
 			filterDisplay = filterDisplay[:30] + "…"
 		}
-		return l.styles.AccentStyle.Render(fmt.Sprintf("filter: %s▏", filterDisplay)) +
-			l.styles.MutedStyle.Render(fmt.Sprintf(" [%s]", modeLabel)) + "\n"
+		return prefix + l.styles.AccentStyle.Render(fmt.Sprintf("filter: %s▏", filterDisplay)) +
+			l.styles.MutedStyle.Render(suffix) + "\n"
 	}
 	if l.filterText != "" {
 		filterDisplay := l.filterText
 		if len(filterDisplay) > 30 {
 			filterDisplay = filterDisplay[:30] + "…"
 		}
-		return l.styles.AccentStyle.Render(fmt.Sprintf("filter: %s", filterDisplay)) +
-			l.styles.MutedStyle.Render(fmt.Sprintf(" [%s]", modeLabel)) + "\n"
+		return prefix + l.styles.AccentStyle.Render(fmt.Sprintf("filter: %s", filterDisplay)) +
+			l.styles.MutedStyle.Render(suffix) + "\n"
 	}
-	return l.styles.MutedStyle.Render(fmt.Sprintf("[%s] (/-f filter)", modeLabel)) + "\n"
+	modePart := strings.TrimPrefix(suffix, "   ")
+	if modePart != "" {
+		modePart += " "
+	}
+	return prefix + l.styles.MutedStyle.Render(modePart+"(/-f filter)") + "\n"
 }
 
 func (l Library) renderSourceBar() string {
@@ -1918,10 +2042,19 @@ func (l Library) renderHelpLine() string {
 		{"^t", "source"},
 		{"^f", "favs"},
 		{"F", "star"},
-		{"g", "genre/playlists"},
-		{"/", "filter"},
-		{"esc", "close"},
 	}
+	if l.separationActive {
+		helpPairs = append(helpPairs, helpItem{"alt+a/p", "content"})
+		if l.Content() == ContentAlbums {
+			helpPairs = append(helpPairs, helpItem{"g", "genre"})
+		}
+	} else {
+		helpPairs = append(helpPairs, helpItem{"g", "genre/playlists"})
+	}
+	helpPairs = append(helpPairs,
+		helpItem{"/", "filter"},
+		helpItem{"esc", "close"},
+	)
 
 	if l.filtering {
 		helpPairs = []helpItem{

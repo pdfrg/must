@@ -37,8 +37,8 @@ func (m *Model) exploreAlbumsCmd(source modals.ExploreSource, limit int, seq int
 			}
 		}
 		subsonicCount := 0
-		if m.subsonicClient != nil {
-			if c, err := subsonicAlbumCount(m.subsonicClient); err == nil {
+		if m.subsonicClient != nil && (!m.separationActive || m.contentLibraryUsable(modals.ContentAlbums)) {
+			if c, err := subsonicAlbumCount(m.subsonicClient, m.libraryIDsForContent(modals.ContentAlbums)); err == nil {
 				subsonicCount = c
 			}
 		}
@@ -175,10 +175,12 @@ func (m *Model) fetchExploreAlbums(source modals.ExploreSource, n int) []modals.
 		return out
 
 	case modals.ExploreSubsonic:
-		if m.subsonicClient == nil {
+		if m.subsonicClient == nil || (m.separationActive && !m.contentLibraryUsable(modals.ContentAlbums)) {
 			return nil
 		}
-		albums, err := m.subsonicClient.GetAlbumList2("random", 0, 0, n, "")
+		albums, err := m.subsonicClient.GetAlbumList2Filtered(
+			"random", 0, 0, n, "", m.libraryIDsForContent(modals.ContentAlbums),
+		)
 		if err != nil {
 			return nil
 		}
@@ -393,8 +395,8 @@ func (m *Model) exploreArtCmd(album modals.ExploreAlbum, seq int) tea.Cmd {
 }
 
 // subsonicAlbumCount returns the total album count across all artists.
-func subsonicAlbumCount(client *api.SubsonicClient) (int, error) {
-	artists, err := client.GetArtists()
+func subsonicAlbumCount(client *api.SubsonicClient, libraryIDs []int) (int, error) {
+	artists, err := client.GetArtistsFiltered(libraryIDs)
 	if err != nil {
 		return 0, err
 	}

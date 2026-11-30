@@ -76,7 +76,7 @@ COMMANDS:
                                 subsonic:songid:<id>, subsonic:albumid:<id>
                               (config server_name or server_badge prefix also works,
                                 e.g. navidrome:<q> or n:<q>)
-  library                     Show music directory, library stats, and Subsonic status
+  library                     Show music directory, library stats, Subsonic status/libraries, and multi-library mode
   playlists                   List saved and Subsonic playlists
   save <name>                 Save current playlist as .m3u
   rescan                      Rescan music library
@@ -239,6 +239,9 @@ Config file: `~/.config/must/config.toml` (auto-created with defaults on first r
 | `password` | `""` | Subsonic password or hex-encoded token |
 | `server_name` | `"Subsonic"` | Display name for the server; used as a prefix in IPC commands (e.g., `navidrome:radiohead`) |
 | `server_badge` | `"S"` | 1-2 char badge shown next to remote search results and tracks; also usable as a prefix in play commands (e.g., `n:radiohead`) |
+| `multi_library` | `"auto"` | Navidrome multi-library separation: `auto`, `on`, or `off`. `auto` enables separated Albums / Playlists & Singles views when the configured IDs are valid and the server exposes multiple libraries. Requires Navidrome 0.65+ for correct filtered search. |
+| `album_library_ids` | `[]` | Navidrome library IDs for full albums, discovered with `must ctl library` or `getMusicFolders`. Example: `[1]` |
+| `singles_library_ids` | `[]` | Navidrome library IDs for playlists/singles. Filters track search in the Playlists & Singles view but does not filter `getPlaylists`. Example: `[2]` |
 
 ### Audio Settings
 
@@ -397,7 +400,8 @@ When configured, Subsonic search is available through IPC commands and the searc
 - **IPC `find`/`play`**: Use `subsonic:artist:<q>`, `subsonic:album:<q>`, `subsonic:song:<q>` (alias `track`/`title`), `subsonic:genre:<q>`, or `subsonic:year:<y>` for field-specific remote search. Plain `subsonic:<q>` does a combined artist/album/song search. For exact, ambiguity-free playback use `subsonic:songid:<id>` (single track via `getSong`) or `subsonic:albumid:<id>` (full album via `getAlbum`).
 - **Server name alias**: The config `server_name` value can be used as a prefix instead of `subsonic`. Example: with `server_name = "Navidrome"`, use `navidrome:radiohead` — it normalizes to `subsonic:radiohead`.
 - **Search modal**: Three source modes cycled via `Ctrl+t`: Local only (`Ctrl+l`), Subsonic only (`Ctrl+s`), or Both combined. Searches artists, albums, tracks, and playlists — use `playlist:<q>` for a playlist-targeted search, or plain text to match playlist names alongside other results.
-- **Playlists in the TUI**: Local `.m3u`/`.m3u8` playlists from the playlists directory and Subsonic playlists can be browsed (library browser `l` → press `g` to cycle artists → genres → playlists) or searched (`/`). Press `enter` to play, `e` to enqueue, `E` to enqueue next.
+- **Multi-library views**: When Navidrome exposes multiple libraries and `album_library_ids` / `singles_library_ids` are configured, both the search modal and library browser show `Albums` and `Playlists & Singles` content tabs. Switch them with `alt+a` / `alt+p`; the Local/Both/Subsonic source controls still work inside each content. Run `must ctl library` to discover library IDs and see whether separation is active. Navidrome 0.65+ is recommended for correct library-scoped `search3` artist results.
+- **Playlists in the TUI**: Local `.m3u`/`.m3u8` playlists from the playlists directory and Subsonic playlists can be browsed (library browser `l`; without multi-library separation press `g` to cycle artists → genres → playlists) or searched (`/`). With separation active, use `alt+p` for `Playlists & Singles`. Press `enter` to play, `e` to enqueue, `E` to enqueue next.
 - **Result display**: Remote results are tagged with the configured `server_badge` (e.g., `[S] Artist: Radiohead (9 albums)`). Use result numbers from `must find` to play remote tracks.
 - **Streaming**: Playing a Subsonic result streams the audio from the remote server via MPV.
 

@@ -9,6 +9,7 @@ import (
 	"github.com/pdfrg/must/internal/db"
 	"github.com/pdfrg/must/internal/models"
 	"github.com/pdfrg/must/internal/scanner"
+	"github.com/pdfrg/must/internal/tui/modals"
 )
 
 type subsonicSearchResultsMsg struct {
@@ -17,7 +18,18 @@ type subsonicSearchResultsMsg struct {
 	albums    []api.AlbumID3
 	playlists []api.PlaylistInfo
 	query     string
+	content   modals.ContentKind
 	err       error
+}
+
+type subsonicMusicFoldersMsg struct {
+	folders []api.MusicFolder
+	err     error
+}
+
+type subsonicAlbumIndexMsg struct {
+	ids map[string]struct{}
+	err error
 }
 
 type subsonicPlaylistsMsg struct {

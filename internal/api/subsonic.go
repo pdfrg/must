@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -145,6 +146,12 @@ func isDataNotFound(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.Code == subsonicErrorDataNotFound
 }
 
+// IsDataNotFound reports whether err is the Subsonic "data not found" error.
+// Navidrome uses it for missing entities and for empty filtered libraries.
+func IsDataNotFound(err error) bool {
+	return isDataNotFound(err)
+}
+
 // retryCanonicalID calls get with id; if the server reports "data not found"
 // and id is a pre-0.64 Navidrome id with a different canonical form, it retries
 // with that form. This transparently heals references cached before a Navidrome
@@ -178,13 +185,37 @@ func (c *SubsonicClient) Ping() error {
 	return c.getJSON("ping", nil, nil)
 }
 
+func (c *SubsonicClient) GetMusicFolders() ([]MusicFolder, error) {
+	var resp struct {
+		SubsonicResponse struct {
+			MusicFolders *struct {
+				Folder []MusicFolder `json:"musicFolder"`
+			} `json:"musicFolders"`
+		} `json:"subsonic-response"`
+	}
+	if err := c.getJSON("getMusicFolders", nil, &resp); err != nil {
+		return nil, err
+	}
+	if resp.SubsonicResponse.MusicFolders == nil {
+		return nil, nil
+	}
+	return resp.SubsonicResponse.MusicFolders.Folder, nil
+}
+
 func (c *SubsonicClient) GetArtists() (*ArtistsID3, error) {
+	return c.GetArtistsFiltered(nil)
+}
+
+func (c *SubsonicClient) GetArtistsFiltered(musicFolderIDs []int) (*ArtistsID3, error) {
+	params := url.Values{}
+	applyMusicFolderIDs(params, musicFolderIDs)
+
 	var resp struct {
 		SubsonicResponse struct {
 			Artists *ArtistsID3 `json:"artists"`
 		} `json:"subsonic-response"`
 	}
-	if err := c.getJSON("getArtists", nil, &resp); err != nil {
+	if err := c.getJSON("getArtists", params, &resp); err != nil {
 		return nil, err
 	}
 	if resp.SubsonicResponse.Artists == nil {
@@ -236,12 +267,20 @@ func (c *SubsonicClient) getAlbumByID(id string) (*AlbumID3WithSongs, error) {
 }
 
 func (c *SubsonicClient) Search3(query string, artistCount, albumCount, songCount int) (*SearchResult3, error) {
+	return c.Search3Filtered(query, artistCount, albumCount, songCount, nil)
+}
+
+func (c *SubsonicClient) Search3Filtered(
+	query string, artistCount, albumCount, songCount int, musicFolderIDs []int,
+) (*SearchResult3, error) {
 	params := url.Values{
 		"query":       {query},
 		"artistCount": {fmt.Sprintf("%d", artistCount)},
 		"albumCount":  {fmt.Sprintf("%d", albumCount)},
 		"songCount":   {fmt.Sprintf("%d", songCount)},
 	}
+	applyMusicFolderIDs(params, musicFolderIDs)
+
 	var resp struct {
 		SubsonicResponse struct {
 			Result *SearchResult3 `json:"searchResult3"`
@@ -267,10 +306,18 @@ func (c *SubsonicClient) CoverArtURL(id string) string {
 }
 
 func (c *SubsonicClient) GetSongsByGenre(genre string, count int) ([]Child, error) {
+	return c.GetSongsByGenreFiltered(genre, count, nil)
+}
+
+func (c *SubsonicClient) GetSongsByGenreFiltered(
+	genre string, count int, musicFolderIDs []int,
+) ([]Child, error) {
 	params := url.Values{
 		"genre": {genre},
 		"count": {fmt.Sprintf("%d", count)},
 	}
+	applyMusicFolderIDs(params, musicFolderIDs)
+
 	var resp struct {
 		SubsonicResponse struct {
 			Songs *struct {
@@ -325,10 +372,33 @@ func (c *SubsonicClient) getSongByID(id string) (*Child, error) {
 	return resp.SubsonicResponse.Song, nil
 }
 
-func (c *SubsonicClient) GetAlbumList2(listType string, fromYear, toYear, size int, genre string) ([]AlbumID3, error) {
+func (c *SubsonicClient) GetAlbumList2(
+	listType string, fromYear, toYear, size int, genre string,
+) ([]AlbumID3, error) {
+	return c.GetAlbumList2Filtered(listType, fromYear, toYear, size, genre, nil)
+}
+
+func (c *SubsonicClient) GetAlbumList2Filtered(
+	listType string, fromYear, toYear, size int, genre string, musicFolderIDs []int,
+) ([]AlbumID3, error) {
+	return c.getAlbumList2(listType, fromYear, toYear, 0, size, genre, musicFolderIDs)
+}
+
+func (c *SubsonicClient) GetAlbumList2PageFiltered(
+	listType string, offset, size int, musicFolderIDs []int,
+) ([]AlbumID3, error) {
+	return c.getAlbumList2(listType, 0, 0, offset, size, "", musicFolderIDs)
+}
+
+func (c *SubsonicClient) getAlbumList2(
+	listType string, fromYear, toYear, offset, size int, genre string, musicFolderIDs []int,
+) ([]AlbumID3, error) {
 	params := url.Values{
 		"type": {listType},
 		"size": {fmt.Sprintf("%d", size)},
+	}
+	if offset > 0 {
+		params.Set("offset", fmt.Sprintf("%d", offset))
 	}
 	if fromYear > 0 {
 		params.Set("fromYear", fmt.Sprintf("%d", fromYear))
@@ -339,6 +409,8 @@ func (c *SubsonicClient) GetAlbumList2(listType string, fromYear, toYear, size i
 	if genre != "" {
 		params.Set("genre", genre)
 	}
+	applyMusicFolderIDs(params, musicFolderIDs)
+
 	var resp struct {
 		SubsonicResponse struct {
 			AlbumList2 *struct {
@@ -366,6 +438,13 @@ func (c *SubsonicClient) Unstar(id string) error {
 }
 
 func (c *SubsonicClient) GetStarred2() ([]Child, error) {
+	return c.GetStarred2Filtered(nil)
+}
+
+func (c *SubsonicClient) GetStarred2Filtered(musicFolderIDs []int) ([]Child, error) {
+	params := url.Values{}
+	applyMusicFolderIDs(params, musicFolderIDs)
+
 	var resp struct {
 		SubsonicResponse struct {
 			Starred *struct {
@@ -373,7 +452,7 @@ func (c *SubsonicClient) GetStarred2() ([]Child, error) {
 			} `json:"starred2"`
 		} `json:"subsonic-response"`
 	}
-	if err := c.getJSON("getStarred2", nil, &resp); err != nil {
+	if err := c.getJSON("getStarred2", params, &resp); err != nil {
 		return nil, err
 	}
 	if resp.SubsonicResponse.Starred == nil {
@@ -478,6 +557,12 @@ type subsonicError struct {
 	Message string `json:"message"`
 }
 
+func applyMusicFolderIDs(params url.Values, ids []int) {
+	for _, id := range ids {
+		params.Add("musicFolderId", strconv.Itoa(id))
+	}
+}
+
 type subsonicResponseWrapper struct {
 	SubsonicResponse struct {
 		Status  string         `json:"status"`
@@ -485,6 +570,11 @@ type subsonicResponseWrapper struct {
 		Error   *subsonicError `json:"error,omitempty"`
 		Type    string         `json:"type,omitempty"`
 	} `json:"subsonic-response"`
+}
+
+type MusicFolder struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
 }
 
 type ArtistsID3 struct {

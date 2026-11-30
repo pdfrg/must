@@ -76,7 +76,7 @@ Not convinced? See a full [COMPARISON](docs/COMPARISON.md) with popular TUI musi
 - **Sleep Timer & Alarm Clock**: Fall asleep or wake up to your music
 - **4 Layouts**: `large` (default), `medium`, `compact`, `narrow` (sidebar or mobile format)
 - **IPC Control**: Control a running must instance from the terminal (`must next`, `must find radiohead`, etc.). `must play <query>` also auto-starts must if not running — just type `must p radiohead` from anywhere.
-- **Subsonic/Navidrome Integration**: Search and stream from any Subsonic-compatible server (Navidrome, Jellyfin, etc.). Use `subsonic:artist:<q>`, `subsonic:album:<q>`, etc. in IPC searches, or configure a server name alias like `navidrome:<q>`. Search modal supports local-only, subsonic-only, or combined search mode.
+- **Subsonic/Navidrome Integration**: Search and stream from any Subsonic-compatible server (Navidrome, Jellyfin, etc.). Use `subsonic:artist:<q>`, `subsonic:album:<q>`, etc. in IPC searches, or configure a server name alias like `navidrome:<q>`. Search modal supports local-only, subsonic-only, or combined search mode. Navidrome 0.65+ users can optionally separate full albums from playlists/singles with `multi_library` and library IDs.
 - **Options Modal**: Adjust replaygain, view, and visualizer settings on the fly
 - **Temp Directories Modal**: Easily find and play music not stored in the main library.  Perfect for listening to recent downloads before deciding whether to add to your library.
 - **Media Keys Support**: Use your keyboard's media keys to control playback (e.g. Fn+F4 to play/pause).  Requires `mpv-mpris`.

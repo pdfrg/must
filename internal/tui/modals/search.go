@@ -83,8 +83,10 @@ type Search struct {
 	cursor       int
 	scrollOffset int
 
-	source        SearchSource
-	subsonicBadge string
+	source           SearchSource
+	content          ContentKind
+	separationActive bool
+	subsonicBadge    string
 
 	PendingSubsonicArtistID   string
 	PendingSubsonicAlbumID    string
@@ -142,22 +144,48 @@ func (s *Search) SourceWantsSubsonic() bool {
 	return s.source == SearchBoth || s.source == SearchSubsonic
 }
 
+func (s *Search) Content() ContentKind { return s.content }
+
+func (s *Search) SetContent(content ContentKind) {
+	if s.content == content {
+		return
+	}
+	s.content = content
+	s.entries = nil
+	s.cursor = 0
+	s.scrollOffset = 0
+	s.clearPending()
+}
+
+func (s *Search) SetSeparation(active bool) {
+	s.separationActive = active
+	if !active {
+		s.content = ContentAlbums
+	}
+}
+
+func (s *Search) SeparationActive() bool { return s.separationActive }
+
+func (s *Search) Query() string { return s.input.Value() }
+
 func (s *Search) SetSubsonicBadge(badge string) { s.subsonicBadge = badge }
 
 func (s *Search) AddSubsonicResults(artists []api.ArtistID3, albums []api.AlbumID3, tracks []models.Track) {
 	var entries []searchEntry
-	for _, a := range artists {
-		entries = append(entries, searchEntry{
-			Kind: resultArtist, ArtistName: a.Name,
-			IsSubsonic: true, SubsonicID: a.ID, AlbumCount: a.AlbumCount,
-		})
-	}
-	for _, a := range albums {
-		entries = append(entries, searchEntry{
-			Kind: resultAlbum, AlbumName: a.Name, AlbumArtist: a.Artist,
-			AlbumYear:  a.Year,
-			IsSubsonic: true, SubsonicID: a.ID, TrackCount: a.SongCount,
-		})
+	if s.content == ContentAlbums {
+		for _, a := range artists {
+			entries = append(entries, searchEntry{
+				Kind: resultArtist, ArtistName: a.Name,
+				IsSubsonic: true, SubsonicID: a.ID, AlbumCount: a.AlbumCount,
+			})
+		}
+		for _, a := range albums {
+			entries = append(entries, searchEntry{
+				Kind: resultAlbum, AlbumName: a.Name, AlbumArtist: a.Artist,
+				AlbumYear:  a.Year,
+				IsSubsonic: true, SubsonicID: a.ID, TrackCount: a.SongCount,
+			})
+		}
 	}
 	for _, t := range tracks {
 		entries = append(entries, searchEntry{Kind: resultTrack, Track: t, IsSubsonic: true})
@@ -206,6 +234,9 @@ func (s *Search) Blur() {
 
 func (s *Search) Reset() {
 	s.input.SetValue("")
+	if !s.separationActive {
+		s.content = ContentAlbums
+	}
 	s.entries = nil
 	s.cursor = 0
 	s.scrollOffset = 0
@@ -274,6 +305,24 @@ func (s *Search) Update(msg tea.Msg) tea.Cmd {
 		case "ctrl+l":
 			s.source = SearchLocal
 			s.clearPending()
+			if s.input.Value() != "" {
+				return debounceSearchModalCmd(s.input.Value())
+			}
+			return nil
+		case "alt+a":
+			if !s.separationActive || s.content == ContentAlbums {
+				return nil
+			}
+			s.SetContent(ContentAlbums)
+			if s.input.Value() != "" {
+				return debounceSearchModalCmd(s.input.Value())
+			}
+			return nil
+		case "alt+p":
+			if !s.separationActive || s.content == ContentPlaylists {
+				return nil
+			}
+			s.SetContent(ContentPlaylists)
 			if s.input.Value() != "" {
 				return debounceSearchModalCmd(s.input.Value())
 			}
@@ -462,6 +511,11 @@ type SearchResultsMsg struct {
 }
 
 func debounceSearchModalCmd(query string) tea.Cmd {
+	return DebounceSearchModalCmd(query)
+}
+
+// DebounceSearchModalCmd schedules a search using the modal's normal debounce.
+func DebounceSearchModalCmd(query string) tea.Cmd {
 	return tea.Tick(300*time.Millisecond, func(t time.Time) tea.Msg {
 		return SearchDebounceMsg{Query: query}
 	})
@@ -587,7 +641,11 @@ func (s *Search) executeSearch(query string) tea.Cmd {
 		var entries []searchEntry
 
 		if s.source == SearchLocal || s.source == SearchBoth {
-			entries = s.localSearch(query)
+			if s.content == ContentPlaylists {
+				entries = s.localPlaylistSearch(query)
+			} else {
+				entries = s.localSearch(query)
+			}
 		}
 
 		if entries == nil {
@@ -596,6 +654,20 @@ func (s *Search) executeSearch(query string) tea.Cmd {
 
 		return SearchResultsMsg{Entries: entries}
 	}
+}
+
+func (s *Search) localPlaylistSearch(query string) []searchEntry {
+	pq := parseQuery(query)
+	nameQuery := ""
+	if v, ok := pq.fields["playlist"]; ok {
+		nameQuery = v
+	} else if pq.hasPlain {
+		nameQuery = pq.plainText
+	}
+	if nameQuery == "" {
+		return nil
+	}
+	return localPlaylistEntries(nameQuery)
 }
 
 func (s *Search) localSearch(query string) []searchEntry {
@@ -932,7 +1004,7 @@ func (s Search) View() string {
 			}
 		}
 		b.WriteString("\n")
-		b.WriteString(renderSearchHelp(s.styles, len(s.entries), s.source.String()))
+		b.WriteString(renderSearchHelp(s.styles, len(s.entries), s.source.String(), s.content, s.separationActive))
 	} else if s.input.Value() != "" {
 		b.WriteString("\n")
 		b.WriteString(s.styles.MutedStyle.Render("No results found"))
@@ -954,22 +1026,36 @@ func (s Search) renderSourceBar() string {
 			parts = append(parts, s.styles.MutedStyle.Render(l))
 		}
 	}
-	return strings.Join(parts, "  ")
+	sourceBar := strings.Join(parts, "  ")
+	if !s.separationActive {
+		return sourceBar
+	}
+	return renderContentTabs(s.styles, s.content, s.width) + "   " + sourceBar
 }
 
-func renderSearchHelp(styles *config.ThemeStyles, numResults int, source string) string {
+func renderSearchHelp(styles *config.ThemeStyles, numResults int, source string, content ContentKind, separationActive bool) string {
 	type helpItem struct{ key, desc string }
 	items := []helpItem{
 		{"↑↓", "nav"},
 		{"↵", "play"},
 		{"^e", "enq"},
 		{"alt+e", "next"},
-		{"^t", "source"},
-		{"esc", "close"},
+	}
+	if separationActive {
+		items = append(items, helpItem{"alt+a/p", "content"})
+	}
+	items = append(items,
+		helpItem{"^t", "source"},
+		helpItem{"esc", "close"},
+	)
+
+	label := source
+	if separationActive {
+		label = content.String() + " · " + source
 	}
 
 	var b strings.Builder
-	b.WriteString(styles.MutedStyle.Render(fmt.Sprintf("%d results [%s] ", numResults, source)))
+	b.WriteString(styles.MutedStyle.Render(fmt.Sprintf("%d results [%s] ", numResults, label)))
 	for i, h := range items {
 		if i > 0 {
 			b.WriteString(styles.MutedStyle.Render("  "))

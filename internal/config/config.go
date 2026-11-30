@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/adrg/xdg"
 	"github.com/pelletier/go-toml/v2"
@@ -89,12 +90,15 @@ type LidarrConfig struct {
 }
 
 type SubsonicConfig struct {
-	Enabled     bool   `toml:"enabled" comment:"enable Subsonic-compatible server client (default: false)"`
-	URL         string `toml:"url" comment:"Subsonic server base URL (e.g., http://navidrome.local:4533)"`
-	Username    string `toml:"username" comment:"Subsonic username"`
-	Password    string `toml:"password" comment:"Subsonic password or hex-encoded token"`
-	ServerName  string `toml:"server_name" comment:"display name for the server (default: Subsonic)"`
-	ServerBadge string `toml:"server_badge" comment:"2-char badge shown next to remote tracks (default: S)"`
+	Enabled           bool   `toml:"enabled" comment:"enable Subsonic-compatible server client (default: false)"`
+	URL               string `toml:"url" comment:"Subsonic server base URL (e.g., http://navidrome.local:4533)"`
+	Username          string `toml:"username" comment:"Subsonic username"`
+	Password          string `toml:"password" comment:"Subsonic password or hex-encoded token"`
+	ServerName        string `toml:"server_name" comment:"display name for the server (default: Subsonic)"`
+	ServerBadge       string `toml:"server_badge" comment:"2-char badge shown next to remote tracks (default: S)"`
+	MultiLibrary      string `toml:"multi_library" comment:"Navidrome multi-library separation: auto, on, or off (default: auto)\nauto enables separated Albums / Playlists & Singles views when the configured IDs are valid and the server exposes multiple libraries"`
+	AlbumLibraryIDs   []int  `toml:"album_library_ids" comment:"Navidrome library IDs for full albums, from getMusicFolders (default: [])\nempty means legacy unfiltered behavior"`
+	SinglesLibraryIDs []int  `toml:"singles_library_ids" comment:"Navidrome library IDs for playlists and singles, from getMusicFolders (default: [])\nempty means legacy unfiltered behavior; does not filter getPlaylists"`
 }
 
 type TerminalPaletteConfig struct {
@@ -134,7 +138,8 @@ func DefaultConfig() *Config {
 			RealAudio:    true,
 		},
 		Subsonic: SubsonicConfig{
-			ServerBadge: "S",
+			ServerBadge:  "S",
+			MultiLibrary: "auto",
 		},
 		NotificationsEnabled:  false,
 		NotificationsShowArt:  true,
@@ -295,6 +300,16 @@ func (c *Config) applyDefaults() {
 	if c.Subsonic.ServerBadge == "" {
 		c.Subsonic.ServerBadge = "S"
 	}
+	switch strings.ToLower(strings.TrimSpace(c.Subsonic.MultiLibrary)) {
+	case "", "auto":
+		c.Subsonic.MultiLibrary = "auto"
+	case "on", "off":
+		c.Subsonic.MultiLibrary = strings.ToLower(strings.TrimSpace(c.Subsonic.MultiLibrary))
+	default:
+		c.Subsonic.MultiLibrary = "auto"
+	}
+	c.Subsonic.AlbumLibraryIDs = normalizeLibraryIDs(c.Subsonic.AlbumLibraryIDs)
+	c.Subsonic.SinglesLibraryIDs = normalizeLibraryIDs(c.Subsonic.SinglesLibraryIDs)
 
 	if c.TitleAnimation != "machine" && c.TitleAnimation != "human" {
 		c.TitleAnimation = "off"
@@ -305,6 +320,25 @@ func (c *Config) applyDefaults() {
 	if len(c.Subsonic.ServerBadge) > 2 {
 		c.Subsonic.ServerBadge = c.Subsonic.ServerBadge[:2]
 	}
+}
+
+func normalizeLibraryIDs(ids []int) []int {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[int]bool, len(ids))
+	out := make([]int, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func GetScrobbleCacheDir() string {

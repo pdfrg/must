@@ -70,6 +70,19 @@ type Model struct {
 	subsonicClient *api.SubsonicClient
 	themeWatcher   *config.ThemeWatcher
 
+	musicFolders       []api.MusicFolder
+	musicFoldersLoaded bool
+	musicFoldersErr    error
+	separationActive   bool
+	multiLibraryHinted bool
+
+	albumIndex        map[string]struct{}
+	albumIndexLoaded  bool
+	albumIndexLoading bool
+	albumIndexErr     error
+	albumIndexAt      time.Time
+	deferredArtistID  string
+
 	playlist     []models.Track
 	currentIndex int
 	repeatMode   string
@@ -333,6 +346,9 @@ func (m Model) Init() tea.Cmd {
 	}
 	if m.sleepTimerActive {
 		cmds = append(cmds, tickSleepTimerCmd())
+	}
+	if m.subsonicClient != nil && m.multiLibraryMode() != "off" {
+		cmds = append(cmds, subsonicMusicFoldersCmd(m.subsonicClient))
 	}
 	return tea.Batch(cmds...)
 }

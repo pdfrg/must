@@ -1004,6 +1004,30 @@ func (m Model) ctlLibrary() ctl.CtlResult {
 		fmt.Fprintf(&b, "Subsonic: %s [%s] — %s\n", m.subsonicClient.ServerName(), m.subsonicClient.ServerBadge(), status)
 		fmt.Fprintf(&b, "  Server: %s\n", m.subsonicClient.BaseURL())
 
+		if !m.musicFoldersLoaded {
+			m.musicFolders, m.musicFoldersErr = m.subsonicClient.GetMusicFolders()
+			m.musicFoldersLoaded = true
+		}
+		if m.musicFoldersErr != nil {
+			fmt.Fprintf(&b, "  Libraries: unavailable (%v)\n", m.musicFoldersErr)
+		} else {
+			fmt.Fprintf(&b, "  Libraries:\n")
+			for _, f := range m.musicFolders {
+				fmt.Fprintf(&b, "    %d  %s\n", f.ID, f.Name)
+			}
+			if len(m.musicFolders) == 0 {
+				b.WriteString("    none\n")
+			}
+			fmt.Fprintf(&b, "  Configured album libraries:   %s\n", m.configuredLibrarySummary(m.albumLibraryIDs()))
+			fmt.Fprintf(&b, "  Configured singles libraries: %s\n", m.configuredLibrarySummary(m.singlesLibraryIDs()))
+			active := m.computeSeparationActive()
+			state := "inactive"
+			if active {
+				state = "active"
+			}
+			fmt.Fprintf(&b, "  Multi-library mode: %s (%s)\n", m.multiLibraryMode(), state)
+		}
+
 		artists, err := m.subsonicClient.GetArtists()
 		if err == nil {
 			var artistCount, albumCount int

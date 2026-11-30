@@ -1,0 +1,258 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/pdfrg/must/internal/tui/modals"
+)
+
+const albumLibraryIndexTTL = 10 * time.Minute
+
+func (m Model) multiLibraryMode() string {
+	mode := strings.ToLower(strings.TrimSpace(m.cfg.Subsonic.MultiLibrary))
+	switch mode {
+	case "on", "off":
+		return mode
+	default:
+		return "auto"
+	}
+}
+
+func (m Model) albumLibraryIDs() []int {
+	return m.cfg.Subsonic.AlbumLibraryIDs
+}
+
+func (m Model) singlesLibraryIDs() []int {
+	return m.cfg.Subsonic.SinglesLibraryIDs
+}
+
+func (m Model) contentLibraryUsable(content modals.ContentKind) bool {
+	if !m.separationActive {
+		return true
+	}
+	ids := m.albumLibraryIDs()
+	if content == modals.ContentPlaylists {
+		ids = m.singlesLibraryIDs()
+	}
+	if len(ids) == 0 || !m.musicFoldersLoaded || m.musicFoldersErr != nil {
+		return false
+	}
+	known := make(map[int]bool, len(m.musicFolders))
+	for _, f := range m.musicFolders {
+		known[f.ID] = true
+	}
+	for _, id := range ids {
+		if !known[id] {
+			return false
+		}
+	}
+	return true
+}
+
+func (m Model) libraryIDsForContent(content modals.ContentKind) []int {
+	if !m.separationActive || !m.contentLibraryUsable(content) {
+		return nil
+	}
+	if content == modals.ContentPlaylists {
+		return m.singlesLibraryIDs()
+	}
+	return m.albumLibraryIDs()
+}
+
+func (m Model) libraryIDsValid() bool {
+	if len(m.albumLibraryIDs()) == 0 || len(m.singlesLibraryIDs()) == 0 {
+		return false
+	}
+	if !m.musicFoldersLoaded || m.musicFoldersErr != nil {
+		return false
+	}
+	known := make(map[int]bool, len(m.musicFolders))
+	for _, f := range m.musicFolders {
+		known[f.ID] = true
+	}
+	for _, id := range append(append([]int{}, m.albumLibraryIDs()...), m.singlesLibraryIDs()...) {
+		if !known[id] {
+			return false
+		}
+	}
+	return true
+}
+
+func (m Model) computeSeparationActive() bool {
+	if m.subsonicClient == nil || m.multiLibraryMode() == "off" {
+		return false
+	}
+	if len(m.albumLibraryIDs()) == 0 || len(m.singlesLibraryIDs()) == 0 {
+		return false
+	}
+	if !m.musicFoldersLoaded {
+		return false
+	}
+	if m.multiLibraryMode() == "on" {
+		return true
+	}
+	if m.musicFoldersErr != nil || len(m.musicFolders) < 2 {
+		return false
+	}
+	return m.libraryIDsValid()
+}
+
+func (m *Model) refreshSeparation() bool {
+	old := m.separationActive
+	m.separationActive = m.computeSeparationActive()
+	if m.searchModal != nil {
+		m.searchModal.SetSeparation(m.separationActive)
+	}
+	if m.libraryModal != nil {
+		m.libraryModal.SetSeparation(m.separationActive)
+	}
+	if old != m.separationActive && !m.separationActive {
+		m.deferredArtistID = ""
+	}
+	return old != m.separationActive
+}
+
+func (m Model) albumIndexFresh() bool {
+	return m.albumIndexLoaded && m.albumIndexErr == nil && time.Since(m.albumIndexAt) < albumLibraryIndexTTL
+}
+
+func (m *Model) startAlbumIndexIfNeeded() tea.Cmd {
+	if m.subsonicClient == nil || !m.separationActive || m.albumIndexLoading || m.albumIndexFresh() {
+		return nil
+	}
+	if !m.contentLibraryUsable(modals.ContentAlbums) {
+		return nil
+	}
+	if m.albumIndexErr != nil && time.Since(m.albumIndexAt) < albumLibraryIndexTTL {
+		return nil
+	}
+	m.albumIndexLoading = true
+	return subsonicAlbumIndexCmd(m.subsonicClient, m.albumLibraryIDs())
+}
+
+func (m Model) libraryName(id int) string {
+	for _, f := range m.musicFolders {
+		if f.ID == id {
+			return f.Name
+		}
+	}
+	return ""
+}
+
+func (m Model) libraryListSummary() string {
+	if len(m.musicFolders) == 0 {
+		return "none"
+	}
+	parts := make([]string, 0, len(m.musicFolders))
+	for _, f := range m.musicFolders {
+		parts = append(parts, fmt.Sprintf("%d %s", f.ID, f.Name))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (m Model) configuredLibrarySummary(ids []int) string {
+	if len(ids) == 0 {
+		return "none"
+	}
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		name := m.libraryName(id)
+		if name == "" {
+			parts = append(parts, fmt.Sprintf("%d (not found)", id))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d (%s)", id, name))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (m *Model) handleMusicFoldersMsg(msg subsonicMusicFoldersMsg) (tea.Model, tea.Cmd) {
+	m.musicFolders = msg.folders
+	m.musicFoldersLoaded = true
+	m.musicFoldersErr = msg.err
+	changed := m.refreshSeparation()
+
+	var cmds []tea.Cmd
+	if m.separationActive {
+		if cmd := m.startAlbumIndexIfNeeded(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+
+	if m.musicFoldersErr != nil {
+		if m.multiLibraryMode() == "on" && m.separationActive {
+			cmds = append(cmds, setStatus(m, "Subsonic library discovery failed: "+msg.err.Error(), true))
+		}
+	} else if m.multiLibraryMode() == "on" && !m.libraryIDsValid() {
+		if !m.multiLibraryHinted {
+			m.multiLibraryHinted = true
+			cmds = append(cmds, setStatus(m, "Subsonic multi-library error: configured library ID not found", true))
+		}
+	} else if !m.separationActive && m.multiLibraryMode() == "auto" && len(m.musicFolders) > 1 {
+		if len(m.albumLibraryIDs()) == 0 || len(m.singlesLibraryIDs()) == 0 {
+			if !m.multiLibraryHinted {
+				m.multiLibraryHinted = true
+				hint := fmt.Sprintf("Subsonic: %d libraries found (%s). Set album_library_ids and singles_library_ids to separate them.", len(m.musicFolders), m.libraryListSummary())
+				cmds = append(cmds, setStatus(m, hint, false))
+			}
+		} else if !m.libraryIDsValid() {
+			if !m.multiLibraryHinted {
+				m.multiLibraryHinted = true
+				cmds = append(cmds, setStatus(m, "Subsonic multi-library disabled: configured library ID not found", true))
+			}
+		}
+	}
+
+	if m.libraryModal != nil && (changed || m.musicFoldersErr != nil) {
+		if m.subsonicClient != nil {
+			if m.contentLibraryUsable(modals.ContentAlbums) {
+				cmds = append(cmds,
+					subsonicArtistsCmd(m.subsonicClient, m.libraryIDsForContent(modals.ContentAlbums)),
+					subsonicGenresCmd(m.subsonicClient),
+				)
+			}
+			cmds = append(cmds, subsonicPlaylistsCmd(m.subsonicClient))
+		}
+	}
+	if m.activeModal == ModalSearch && m.searchModal != nil && m.searchModal.Query() != "" {
+		cmds = append(cmds, modals.DebounceSearchModalCmd(m.searchModal.Query()))
+	}
+
+	return m, tea.Batch(cmds...)
+}
+
+func (m *Model) handleAlbumIndexMsg(msg subsonicAlbumIndexMsg) (tea.Model, tea.Cmd) {
+	m.albumIndexLoading = false
+	if msg.err != nil {
+		m.albumIndexErr = msg.err
+		m.albumIndexLoaded = false
+		m.albumIndexAt = time.Now()
+		m.deferredArtistID = ""
+		return m, setStatus(m, "Subsonic album library index unavailable: "+msg.err.Error(), true)
+	}
+
+	m.albumIndex = msg.ids
+	m.albumIndexLoaded = true
+	m.albumIndexErr = nil
+	m.albumIndexAt = time.Now()
+
+	if m.deferredArtistID == "" || m.subsonicClient == nil {
+		return m, nil
+	}
+	artistID := m.deferredArtistID
+	m.deferredArtistID = ""
+	return m, subsonicArtistAlbumsCmd(m.subsonicClient, artistID, m.albumIndex)
+}
+
+func (m Model) albumIndexForContent(content modals.ContentKind) map[string]struct{} {
+	if !m.separationActive || content != modals.ContentAlbums {
+		return nil
+	}
+	if !m.albumIndexLoaded || m.albumIndexErr != nil {
+		return nil
+	}
+	return m.albumIndex
+}
