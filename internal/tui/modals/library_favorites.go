@@ -45,9 +45,19 @@ func (l *Library) ToggleFavorites() {
 		l.maybeRequestStarred()
 		l.rebuildFavorites()
 	} else {
-		l.rebuildDisplay()
-		l.LoadAlbumsForArtist()
+		l.restoreNormalView()
 	}
+}
+
+func (l *Library) restoreNormalView() {
+	if l.separationActive && l.content == ContentPlaylists {
+		l.browseMode = BrowsePlaylists
+		l.loadPlaylists()
+		return
+	}
+	l.browseMode = BrowseArtists
+	l.rebuildDisplay()
+	l.LoadAlbumsForArtist()
 }
 
 // exitFavorites leaves favorites mode without changing the browse mode.
@@ -62,8 +72,7 @@ func (l *Library) exitFavorites() {
 	l.filtering = false
 	l.baseTracks = nil
 	l.favNotice = ""
-	l.rebuildDisplay()
-	l.LoadAlbumsForArtist()
+	l.restoreNormalView()
 }
 
 // DisableFavorites is used when the modal opens: a fresh open always starts
