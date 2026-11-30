@@ -614,6 +614,9 @@ func (m Model) renderFooter() string {
 	if m.cfg.LastFM.Enabled && m.cfg.LastFM.SessionKey != "" {
 		services = append(services, "fm")
 	}
+	if m.cfg.LibreFM.Enabled && m.cfg.LibreFM.SessionKey != "" {
+		services = append(services, "lf")
+	}
 	if m.cfg.ListenBrainz.Enabled && m.cfg.ListenBrainz.Token != "" {
 		services = append(services, "lb")
 	}

@@ -124,13 +124,18 @@ func submitListenBrainzRequest(token string, payload ListenBrainzPayload) error 
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("listenbrainz submit failed: %w", err)
+		return &ScrobbleError{Service: "listenbrainz", Message: fmt.Sprintf("submit failed: %v", err), Temporary: true}
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("listenbrainz submit error (HTTP %d): %s", resp.StatusCode, string(body))
+		return &ScrobbleError{
+			Service:    "listenbrainz",
+			HTTPStatus: resp.StatusCode,
+			Message:    string(body),
+			Temporary:  retriableHTTPStatus(resp.StatusCode),
+		}
 	}
 
 	return nil

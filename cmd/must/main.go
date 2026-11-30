@@ -110,6 +110,9 @@ func main() {
 		case "--lastfm-auth":
 			handleLastFMAuth()
 			return
+		case "--librefm-auth":
+			handleLibreFMAuth()
+			return
 		case "--random", "--shuffle":
 			randomMode = true
 		case "--play":
@@ -350,6 +353,39 @@ func handleLastFMAuth() {
 	fmt.Println("Session key saved to config. Last.fm scrobbling is now enabled.")
 }
 
+func handleLibreFMAuth() {
+	cfg, err := config.NewConfig()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		os.Exit(1)
+	}
+
+	apiKey := cfg.LibreFM.APIKey
+	if apiKey == "" {
+		apiKey = api.LibreFMAPIKey
+	}
+	secret := cfg.LibreFM.SharedSecret
+	if secret == "" {
+		secret = api.LibreFMSharedSecret
+	}
+
+	sessionKey, err := api.LibreFMDoAuth(apiKey, secret)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	cfg.LibreFM.SessionKey = sessionKey
+	cfg.LibreFM.Enabled = true
+
+	if err := cfg.Save(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error saving config: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Println("Session key saved to config. Libre.fm scrobbling is now enabled.")
+}
+
 // parseAlarmTime parses a wall-clock time string and returns the target time.
 // Supported formats: 7:20am, 7:20 a.m., 7:20AM, 19:20, 07:20.
 // Same-day if time is in the future, next-day if time has passed.
@@ -476,6 +512,7 @@ FLAGS:
   --sleep DURATION         Start sleep timer (e.g., 20m, 1.5h)
   --alarm TIME             Start app at wall-clock time (e.g., 7:20am, 19:20)
   --lastfm-auth            Run Last.fm OAuth authentication flow
+  --librefm-auth           Run Libre.fm OAuth authentication flow
 
 CONTROL COMMANDS (when must is already running):
   play [arg] / p [arg]        Replace playlist and play (resume if no arg)

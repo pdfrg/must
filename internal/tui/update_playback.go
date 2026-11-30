@@ -831,14 +831,7 @@ func (m Model) renderArtistArtCmd() tea.Cmd {
 
 func sendNowPlayingCmd(cfg *config.Config, subsonicClient *api.SubsonicClient, track models.Track) tea.Cmd {
 	return func() tea.Msg {
-		apiKey := cfg.LastFM.APIKey
-		if apiKey == "" {
-			apiKey = api.LastFMAPIKey
-		}
-		secret := cfg.LastFM.SharedSecret
-		if secret == "" {
-			secret = api.LastFMSharedSecret
-		}
+		apiKey, secret := lastFMCredentials(cfg)
 		if cfg.LastFM.Enabled && cfg.LastFM.SessionKey != "" && apiKey != "" {
 			lfmTrack := api.LastFMTrack{
 				Artist:   track.Artist,
@@ -848,6 +841,19 @@ func sendNowPlayingCmd(cfg *config.Config, subsonicClient *api.SubsonicClient, t
 			}
 			if err := api.UpdateNowPlayingLastFM(apiKey, secret, cfg.LastFM.SessionKey, lfmTrack); err != nil {
 				logf("Now-playing to last.fm failed: %v", err)
+			}
+		}
+
+		libreKey, libreSecret := libreFMCredentials(cfg)
+		if cfg.LibreFM.Enabled && cfg.LibreFM.SessionKey != "" && libreKey != "" && libreSecret != "" {
+			libreTrack := api.LastFMTrack{
+				Artist:   track.Artist,
+				Title:    track.Title,
+				Album:    track.Album,
+				Duration: int(track.Duration),
+			}
+			if err := api.UpdateNowPlayingLibreFM(libreKey, libreSecret, cfg.LibreFM.SessionKey, libreTrack); err != nil {
+				logf("Now-playing to librefm failed: %v", err)
 			}
 		}
 
@@ -876,14 +882,9 @@ func scrobbleTrackCmd(cfg *config.Config, subsonicClient *api.SubsonicClient, tr
 	return func() tea.Msg {
 		var results []scrobbleResult
 
-		apiKey := cfg.LastFM.APIKey
-		if apiKey == "" {
-			apiKey = api.LastFMAPIKey
-		}
-		secret := cfg.LastFM.SharedSecret
-		if secret == "" {
-			secret = api.LastFMSharedSecret
-		}
+		drainCachedScrobbles(cfg)
+
+		apiKey, secret := lastFMCredentials(cfg)
 		if cfg.LastFM.Enabled && cfg.LastFM.SessionKey != "" && apiKey != "" {
 			lfmTrack := api.LastFMTrack{
 				Artist:   track.Artist,
@@ -895,8 +896,27 @@ func scrobbleTrackCmd(cfg *config.Config, subsonicClient *api.SubsonicClient, tr
 			results = append(results, scrobbleResult{Service: "fm", Success: err == nil})
 			if err != nil {
 				logf("Scrobble to last.fm failed: %v", err)
+				cacheScrobbleFailure(track, startTime, "fm", err)
 			} else {
 				logf("Scrobbled to last.fm: %s - %s", track.Artist, track.Title)
+			}
+		}
+
+		libreKey, libreSecret := libreFMCredentials(cfg)
+		if cfg.LibreFM.Enabled && cfg.LibreFM.SessionKey != "" && libreKey != "" && libreSecret != "" {
+			libreTrack := api.LastFMTrack{
+				Artist:   track.Artist,
+				Title:    track.Title,
+				Album:    track.Album,
+				Duration: int(track.Duration),
+			}
+			err := api.ScrobbleLibreFM(libreKey, libreSecret, cfg.LibreFM.SessionKey, libreTrack, startTime.Unix())
+			results = append(results, scrobbleResult{Service: "lf", Success: err == nil})
+			if err != nil {
+				logf("Scrobble to librefm failed: %v", err)
+				cacheScrobbleFailure(track, startTime, "lf", err)
+			} else {
+				logf("Scrobbled to librefm: %s - %s", track.Artist, track.Title)
 			}
 		}
 
@@ -910,6 +930,7 @@ func scrobbleTrackCmd(cfg *config.Config, subsonicClient *api.SubsonicClient, tr
 			results = append(results, scrobbleResult{Service: "lb", Success: err == nil})
 			if err != nil {
 				logf("Scrobble to listenbrainz failed: %v", err)
+				cacheScrobbleFailure(track, startTime, "lb", err)
 			} else {
 				logf("Scrobbled to listenbrainz: %s - %s", track.Artist, track.Title)
 			}

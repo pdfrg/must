@@ -12,13 +12,21 @@ import (
 	"strings"
 )
 
-const lastfmBaseURL = "https://ws.audioscrobbler.com/2.0/"
+const (
+	lastFMBaseURL      = "https://ws.audioscrobbler.com/2.0/"
+	lastFMAuthBaseURL  = "https://www.last.fm/api/auth/"
+	libreFMBaseURL     = "https://libre.fm/2.0/"
+	libreFMAuthBaseURL = "https://libre.fm/api/auth/"
+)
 
-// LastFMAPIKey and LastFMSharedSecret are injected at build time via -ldflags
-// (see Makefile). Config values take precedence; these serve as fallback defaults
-// so users don't need their own Last.fm API app.
+// LastFMAPIKey/LastFMSharedSecret and LibreFMAPIKey/LibreFMSharedSecret are
+// injected at build time via -ldflags (see Makefile). Config values take
+// precedence; these serve as fallback defaults so users don't need their own
+// app credentials.
 var LastFMAPIKey = ""
 var LastFMSharedSecret = ""
+var LibreFMAPIKey = ""
+var LibreFMSharedSecret = ""
 
 type LastFMSession struct {
 	Key        string `json:"key"`
@@ -35,8 +43,16 @@ type LastFMTrack struct {
 }
 
 func GetLastFMAuthToken(apiKey, secret string) (string, error) {
+	return getAuthToken(lastFMBaseURL, "auth.gettoken", "lastfm", apiKey, secret)
+}
+
+func GetLibreFMAuthToken(apiKey, secret string) (string, error) {
+	return getAuthToken(libreFMBaseURL, "auth.getToken", "librefm", apiKey, secret)
+}
+
+func getAuthToken(baseURL, method, label, apiKey, secret string) (string, error) {
 	params := map[string]string{
-		"method":  "auth.gettoken",
+		"method":  method,
 		"api_key": apiKey,
 	}
 
@@ -44,7 +60,7 @@ func GetLastFMAuthToken(apiKey, secret string) (string, error) {
 	params["api_sig"] = sig
 	params["format"] = "json"
 
-	body, err := lastFMRequest(params)
+	body, err := audioScrobblerRequest(baseURL, label, params)
 	if err != nil {
 		return "", err
 	}
@@ -53,19 +69,36 @@ func GetLastFMAuthToken(apiKey, secret string) (string, error) {
 		Token string `json:"token"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return "", fmt.Errorf("lastfm parse error: %w", err)
+		return "", fmt.Errorf("%s parse error: %w", label, err)
+	}
+	if resp.Token == "" {
+		if apiErr := audioScrobblerErrorFromBody(body, label); apiErr != nil {
+			return "", apiErr
+		}
 	}
 
 	return resp.Token, nil
 }
 
 func GetLastFMAuthURL(apiKey, token string) string {
-	return fmt.Sprintf("https://www.last.fm/api/auth/?api_key=%s&token=%s", apiKey, token)
+	return fmt.Sprintf("%s?api_key=%s&token=%s", lastFMAuthBaseURL, apiKey, token)
+}
+
+func GetLibreFMAuthURL(apiKey, token string) string {
+	return fmt.Sprintf("%s?api_key=%s&token=%s", libreFMAuthBaseURL, apiKey, token)
 }
 
 func GetLastFMSession(apiKey, secret, token string) (*LastFMSession, error) {
+	return getAuthSession(lastFMBaseURL, "auth.getsession", "lastfm", apiKey, secret, token)
+}
+
+func GetLibreFMSession(apiKey, secret, token string) (*LastFMSession, error) {
+	return getAuthSession(libreFMBaseURL, "auth.getSession", "librefm", apiKey, secret, token)
+}
+
+func getAuthSession(baseURL, method, label, apiKey, secret, token string) (*LastFMSession, error) {
 	params := map[string]string{
-		"method":  "auth.getsession",
+		"method":  method,
 		"api_key": apiKey,
 		"token":   token,
 	}
@@ -74,7 +107,7 @@ func GetLastFMSession(apiKey, secret, token string) (*LastFMSession, error) {
 	params["api_sig"] = sig
 	params["format"] = "json"
 
-	body, err := lastFMRequest(params)
+	body, err := audioScrobblerRequest(baseURL, label, params)
 	if err != nil {
 		return nil, err
 	}
@@ -83,15 +116,29 @@ func GetLastFMSession(apiKey, secret, token string) (*LastFMSession, error) {
 		Session LastFMSession `json:"session"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("lastfm parse error: %w", err)
+		return nil, fmt.Errorf("%s parse error: %w", label, err)
+	}
+	if resp.Session.Key == "" {
+		if apiErr := audioScrobblerErrorFromBody(body, label); apiErr != nil {
+			return nil, apiErr
+		}
 	}
 
 	return &resp.Session, nil
 }
 
 func ScrobbleLastFM(apiKey, secret, sessionKey string, track LastFMTrack, timestamp int64) error {
+	return scrobble(lastFMBaseURL, http.MethodGet, "track.scrobble", "Last.fm", apiKey, secret, sessionKey, track, timestamp)
+}
+
+func ScrobbleLibreFM(apiKey, secret, sessionKey string, track LastFMTrack, timestamp int64) error {
+	// Libre.fm rejects write methods sent as GET; use POST for writes.
+	return scrobble(libreFMBaseURL, http.MethodPost, "track.scrobble", "Libre.fm", apiKey, secret, sessionKey, track, timestamp)
+}
+
+func scrobble(baseURL, requestMethod, method, label, apiKey, secret, sessionKey string, track LastFMTrack, timestamp int64) error {
 	params := map[string]string{
-		"method":    "track.scrobble",
+		"method":    method,
 		"api_key":   apiKey,
 		"sk":        sessionKey,
 		"artist":    track.Artist,
@@ -108,20 +155,31 @@ func ScrobbleLastFM(apiKey, secret, sessionKey string, track LastFMTrack, timest
 	params["api_sig"] = sig
 	params["format"] = "json"
 
-	_, err := lastFMRequest(params)
+	body, err := audioScrobblerRequestMethod(requestMethod, baseURL, label, params)
+	if err == nil {
+		err = audioScrobblerErrorFromBody(body, label)
+	}
 	if err != nil {
 		if scrobbleLogger != nil {
-			scrobbleLogger.Printf("Last.fm scrobble failed for %q: %v", track.Title, err)
+			scrobbleLogger.Printf("%s scrobble failed for %q: %v", label, track.Title, err)
 		}
 	} else if scrobbleLogger != nil {
-		scrobbleLogger.Printf("Last.fm scrobbled %q", track.Title)
+		scrobbleLogger.Printf("%s scrobbled %q", label, track.Title)
 	}
 	return err
 }
 
 func UpdateNowPlayingLastFM(apiKey, secret, sessionKey string, track LastFMTrack) error {
+	return updateNowPlaying(lastFMBaseURL, http.MethodGet, "track.updatenowplaying", "Last.fm", apiKey, secret, sessionKey, track)
+}
+
+func UpdateNowPlayingLibreFM(apiKey, secret, sessionKey string, track LastFMTrack) error {
+	return updateNowPlaying(libreFMBaseURL, http.MethodPost, "track.updateNowPlaying", "Libre.fm", apiKey, secret, sessionKey, track)
+}
+
+func updateNowPlaying(baseURL, requestMethod, method, label, apiKey, secret, sessionKey string, track LastFMTrack) error {
 	params := map[string]string{
-		"method":  "track.updatenowplaying",
+		"method":  method,
 		"api_key": apiKey,
 		"sk":      sessionKey,
 		"artist":  track.Artist,
@@ -137,43 +195,97 @@ func UpdateNowPlayingLastFM(apiKey, secret, sessionKey string, track LastFMTrack
 	params["api_sig"] = sig
 	params["format"] = "json"
 
-	_, err := lastFMRequest(params)
+	body, err := audioScrobblerRequestMethod(requestMethod, baseURL, label, params)
+	if err == nil {
+		err = audioScrobblerErrorFromBody(body, label)
+	}
 	if err != nil {
 		if scrobbleLogger != nil {
-			scrobbleLogger.Printf("Last.fm NowPlaying failed for %q: %v", track.Title, err)
+			scrobbleLogger.Printf("%s NowPlaying failed for %q: %v", label, track.Title, err)
 		}
 	} else if scrobbleLogger != nil {
-		scrobbleLogger.Printf("Last.fm NowPlaying %q", track.Title)
+		scrobbleLogger.Printf("%s NowPlaying %q", label, track.Title)
 	}
 	return err
 }
 
-func lastFMRequest(params map[string]string) ([]byte, error) {
-	u, _ := url.Parse(lastfmBaseURL)
-	q := u.Query()
-	for k, v := range params {
-		q.Set(k, v)
-	}
-	u.RawQuery = q.Encode()
+func audioScrobblerRequest(baseURL, label string, params map[string]string) ([]byte, error) {
+	return audioScrobblerRequestMethod(http.MethodGet, baseURL, label, params)
+}
 
-	req, err := http.NewRequest("GET", u.String(), nil)
-	if err != nil {
-		return nil, err
+func audioScrobblerRequestMethod(requestMethod, baseURL, label string, params map[string]string) ([]byte, error) {
+	var req *http.Request
+	var err error
+
+	if requestMethod == http.MethodPost {
+		form := url.Values{}
+		for k, v := range params {
+			form.Set(k, v)
+		}
+		req, err = http.NewRequest(http.MethodPost, baseURL, strings.NewReader(form.Encode()))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	} else {
+		u, _ := url.Parse(baseURL)
+		q := u.Query()
+		for k, v := range params {
+			q.Set(k, v)
+		}
+		u.RawQuery = q.Encode()
+
+		req, err = http.NewRequest(http.MethodGet, u.String(), nil)
+		if err != nil {
+			return nil, err
+		}
 	}
 	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("lastfm request failed: %w", err)
+		return nil, &ScrobbleError{Service: label, Message: fmt.Sprintf("request failed: %v", err), Temporary: true}
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("lastfm read error: %w", err)
+		return nil, &ScrobbleError{Service: label, Message: fmt.Sprintf("read error: %v", err), Temporary: true}
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		message := strings.TrimSpace(string(body))
+		if len(message) > 300 {
+			message = message[:300] + "..."
+		}
+		return nil, &ScrobbleError{
+			Service:    label,
+			HTTPStatus: resp.StatusCode,
+			Message:    message,
+			Temporary:  retriableHTTPStatus(resp.StatusCode),
+		}
 	}
 
 	return body, nil
+}
+
+func audioScrobblerErrorFromBody(body []byte, label string) error {
+	var result struct {
+		Error   int    `json:"error"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil
+	}
+	if result.Error != 0 {
+		return &ScrobbleError{
+			Service:   label,
+			Code:      result.Error,
+			Message:   result.Message,
+			Temporary: retriableAudioScrobblerCode(result.Error),
+		}
+	}
+	return nil
 }
 
 func generateLastFMSig(params map[string]string, secret string) string {

@@ -47,7 +47,7 @@ Machine-style `title_animation = 'machine'`
 
 9. Omarchy theme integration with live reloads.
 
-10. Integrations: last.fm and/or Listenbrainz scrobbling, Lidarr library management.
+10. Integrations: Last.fm, Libre.fm, and/or ListenBrainz scrobbling, Lidarr library management.
 
 11. Gapless playback and ReplayGain normalization (track or album mode) via mpv.
 
@@ -67,7 +67,7 @@ Not convinced? See a full [COMPARISON](docs/COMPARISON.md) with popular TUI musi
 - **Lyrics**: Fetch plain and synced lyrics from [LRCLib](https://lrclib.net/)
 - **Artist Info**: Bios from TheAudioDB, Discogs, and Wikipedia. Discographies from MusicBrainz. Artist images from local files or online APIs.
 - **Album Art**: Smart terminal image support via go-termimg (Kitty, iTerm2, Sixel, halfblocks fallback). Local-first with online fallback.
-- **Scrobbling**: Last.fm and ListenBrainz support
+- **Scrobbling**: Last.fm, Libre.fm, and ListenBrainz support
 - **Lidarr Integration**: View artist/album monitoring status, open in Lidarr
 - **Visualizer**: 9 real-time audio visualizations (bars, braille, wave, stars, rain, etc.)
 - **Themes**: 6 built-in themes, custom colors.toml, automatic Omarchy theme detection with live-reloads

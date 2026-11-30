@@ -4,9 +4,14 @@ VERSION ?= dev
 BINARY := must
 MAIN_PKG := ./cmd/must
 
-# Last.fm API credentials - can be overridden or auto-loaded from .build-secrets
+# Scrobbler API credentials - can be overridden or auto-loaded from .build-secrets
 LASTFM_KEY ?=
 LASTFM_SECRET ?=
+LIBREFM_KEY ?=
+LIBREFM_SECRET ?=
+
+# .build-secrets uses `export VAR=value`, which GNU Make also reads as variables.
+-include .build-secrets
 
 # Build ldflags
 LDFLAGS = -s -w -X main.Version=$(VERSION)
@@ -15,6 +20,12 @@ LDFLAGS = -s -w -X main.Version=$(VERSION)
 ifneq ($(LASTFM_KEY),)
 LDFLAGS += -X github.com/pdfrg/must/internal/api.LastFMAPIKey=$(LASTFM_KEY)
 LDFLAGS += -X github.com/pdfrg/must/internal/api.LastFMSharedSecret=$(LASTFM_SECRET)
+endif
+
+# If Libre.fm keys provided, embed them
+ifneq ($(LIBREFM_KEY),)
+LDFLAGS += -X github.com/pdfrg/must/internal/api.LibreFMAPIKey=$(LIBREFM_KEY)
+LDFLAGS += -X github.com/pdfrg/must/internal/api.LibreFMSharedSecret=$(LIBREFM_SECRET)
 endif
 
 build:
@@ -55,4 +66,4 @@ test:
 	go test ./...
 
 run:
-	go run $(MAIN_PKG)
+	go run -ldflags "$(LDFLAGS)" $(MAIN_PKG)

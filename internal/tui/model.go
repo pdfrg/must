@@ -325,6 +325,7 @@ func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{
 		tickProgressCmd(),
 		scanLibraryCmd(m.cfg),
+		drainScrobbleCacheCmd(m.cfg),
 		tea.RequestBackgroundColor,
 	}
 	if m.themeWatcher != nil {

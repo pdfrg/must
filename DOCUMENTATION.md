@@ -23,6 +23,7 @@ FLAGS:
   --sleep DURATION         Start sleep timer (e.g., 20m, 1.5h)
   --alarm TIME             Start app at wall-clock time (e.g., 7:20am, 19:20)
   --lastfm-auth            Run Last.fm OAuth flow
+  --librefm-auth           Run Libre.fm OAuth flow
 ```
 
 ### Examples
@@ -220,6 +221,7 @@ Config file: `~/.config/must/config.toml` (auto-created with defaults on first r
 | `discogs_token` | Discogs personal access token (artist images + higher rate limits) |
 | `discogs_key` / `discogs_secret` | Alternative OAuth app auth (requires both) |
 | `[lastfm]` | Last.fm scrobbling (run `must --lastfm-auth`) |
+| `[librefm]` | Libre.fm scrobbling (run `must --librefm-auth`) |
 | `[listenbrainz]` | ListenBrainz scrobbling |
 | `[lidarr]` | Lidarr music manager integration |
 | `[subsonic]` | Subsonic-compatible server client (Navidrome, Jellyfin, etc.) |
@@ -264,12 +266,41 @@ This will open your default browser to the Last.fm login page to authorize the a
 The session key will be automatically added to your must config file.
 Session keys do not expire.
 
+**Libre.fm**: Libre.fm exposes a Last.fm-compatible API, so the same client works with a different base URL. It is a good option alongside or instead of Last.fm.
+
+1. Build from source or `go install` with your own Libre.fm API key and shared secret (get them at [libre.fm/api-keys.php](https://libre.fm/api-keys.php)):
+
+   ```bash
+   go build -ldflags "-s -w -X github.com/pdfrg/must/internal/api.LibreFMAPIKey=YOUR_KEY -X github.com/pdfrg/must/internal/api.LibreFMSharedSecret=YOUR_SECRET" -o must ./cmd/must
+   ```
+
+   Official release binaries have the credentials built in. You can also set `librefm.api_key` and `librefm.shared_secret` in the config file to override them.
+2. Run `must --librefm-auth`. This opens your browser to authorize the app and saves the session key to your config, enabling Libre.fm scrobbling.
+
+Libre.fm also supports per-user credentials, so no rebuild is needed:
+
+```toml
+[librefm]
+enabled = true
+api_key = "your-api-key"
+shared_secret = "your-shared-secret"
+session_key = "your-session-key"
+```
+
+When enabled, a `[lf]` indicator appears in the footer (e.g. `[fm][lf][lb]`).
+
 **ListenBrainz**: Get a free token from https://listenbrainz.org/settings/
 
 Set via config file:
 ```toml
 listenbrainz_token = "your-token"
 ```
+
+### Failed scrobbles
+
+If a scrobble fails because of a network error, service outage, rate limit, or temporary server error, must saves it to `~/.cache/must/scrobbles/pending.json`. Pending scrobbles are retried at startup and before the next scrobble. During a drain, at most one failure per service is attempted so an offline endpoint does not stall the queue.
+
+Permanent failures (invalid session key, invalid API key, invalid parameters, authentication errors) are logged but not queued; re-run `must --lastfm-auth` or `must --librefm-auth` to fix those. Entries older than 14 days are discarded because Last.fm will not accept older scrobbles, and the queue is capped at 1000 entries.
 
 ## Album Art Priority
 

@@ -42,6 +42,7 @@ type Config struct {
 	TheAudioDBApiKey      string                `toml:"theaudiodb_api_key" comment:"TheAudioDB API key for artist info and album art fallback\nfree key '123' is used by default\nget a custom key at: https://www.theaudiodb.com/apikey (default: '123')"`
 	MusicBrainzContact    string                `toml:"musicbrainz_contact" comment:"contact for the MusicBrainz API User-Agent (their policy requires app/version + contact)\nemail or URL, e.g. 'you@example.com' (default: project URL)"`
 	LastFM                LastFMConfig          `toml:"lastfm" comment:"Last.fm scrobbling\nrun 'must --lastfm-auth' once to obtain a session key"`
+	LibreFM               LibreFMConfig         `toml:"librefm" comment:"Libre.fm scrobbling\nrun 'must --librefm-auth' once to obtain a session key\napi_key/shared_secret are optional when compiled in\nget an API key at: https://libre.fm/api-keys.php"`
 	ListenBrainz          ListenBrainzConfig    `toml:"listenbrainz" comment:"ListenBrainz scrobbling\ntoken found at: https://listenbrainz.org/profile/"`
 	Lidarr                LidarrConfig          `toml:"lidarr" comment:"Lidarr music collection manager\nshows artist/album monitoring status, opens Lidarr web UI\napi_key from: Lidarr Settings > General"`
 	Subsonic              SubsonicConfig        `toml:"subsonic" comment:"Subsonic-compatible server client (Navidrome, Jellyfin, etc.)"`
@@ -67,6 +68,13 @@ type LastFMConfig struct {
 	APIKey       string `toml:"api_key" comment:"Last.fm API key from https://www.last.fm/api/account/create (default: '')"`
 	SharedSecret string `toml:"shared_secret" comment:"Last.fm shared secret from your API account (default: '')"`
 	SessionKey   string `toml:"session_key" comment:"obtained via 'must --lastfm-auth' (default: '')"`
+}
+
+type LibreFMConfig struct {
+	Enabled      bool   `toml:"enabled" comment:"enable Libre.fm scrobbling (default: false)"`
+	APIKey       string `toml:"api_key" comment:"optional app API key override (default: built-in value)"`
+	SharedSecret string `toml:"shared_secret" comment:"optional app shared secret override (default: built-in value)"`
+	SessionKey   string `toml:"session_key" comment:"obtained via 'must --librefm-auth' (default: '')"`
 }
 
 type ListenBrainzConfig struct {
