@@ -64,11 +64,14 @@ type genreDisplay struct {
 }
 
 type playlistDisplay struct {
-	Name       string
-	IsSubsonic bool
-	SubsonicID string
-	TrackCount int
+	Name            string
+	IsSubsonic      bool
+	SubsonicID      string
+	TrackCount      int
+	IsSearchResults bool
 }
+
+const playlistSearchResultsName = "Search results"
 
 type Library struct {
 	styles *config.ThemeStyles
@@ -100,6 +103,8 @@ type Library struct {
 	subsonicPlaylists    []api.PlaylistInfo
 	playlists            []playlistDisplay
 	allPlaylists         []playlistDisplay
+	playlistSearchTracks []models.Track
+	playlistSearchSeq    int
 	filteredPlaylists    []playlistDisplay
 	playlistCursor       int
 	playlistScrollOffset int
@@ -182,6 +187,54 @@ func (l *Library) SetMouseFocusOnHover(enabled bool) {
 
 func (l *Library) SetSubsonicBadge(badge string) { l.subsonicBadge = badge }
 
+func (l *Library) FilterText() string { return l.filterText }
+
+func (l *Library) playlistTrackSearchEnabled() bool {
+	return l.separationActive && l.browseMode == BrowsePlaylists && l.source != SearchLocal
+}
+
+func (l *Library) playlistTrackSearchCmd() tea.Cmd {
+	if !l.playlistTrackSearchEnabled() || l.filterText == "" {
+		l.clearPlaylistSearchResults()
+		return nil
+	}
+	l.playlistSearchTracks = nil
+	l.playlistSearchSeq++
+	seq := l.playlistSearchSeq
+	l.refreshPlaylistList()
+	query := l.filterText
+	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg {
+		return LibraryPlaylistSearchDebounceMsg{Query: query, Seq: seq}
+	})
+}
+
+func (l *Library) clearPlaylistSearchResults() {
+	if len(l.playlistSearchTracks) == 0 {
+		return
+	}
+	l.playlistSearchTracks = nil
+	l.playlistSearchSeq++
+	l.refreshPlaylistList()
+}
+
+func (l *Library) refreshPlaylistList() {
+	if l.filterText != "" {
+		l.applyFilter()
+		return
+	}
+	l.applyPlaylistSourceFilter()
+}
+
+func (l *Library) SetPlaylistSearchResults(query string, seq int, tracks []models.Track) {
+	if seq != l.playlistSearchSeq || query != l.filterText || !l.playlistTrackSearchEnabled() {
+		return
+	}
+	l.playlistSearchTracks = tracks
+	l.playlistCursor = 0
+	l.playlistScrollOffset = 0
+	l.applyFilter()
+}
+
 func (l *Library) Content() ContentKind {
 	if l.browseMode == BrowsePlaylists {
 		return ContentPlaylists
@@ -231,6 +284,7 @@ func (l *Library) switchContent(content ContentKind) {
 	l.PendingFetchAlbumID = ""
 	l.PendingFetchGenreName = ""
 	l.PendingFetchPlaylistID = ""
+	l.clearPlaylistSearchResults()
 
 	switch content {
 	case ContentPlaylists:
@@ -608,6 +662,19 @@ func (l *Library) rebuildPlaylistDisplay() {
 	l.applyPlaylistSourceFilter()
 }
 
+func (l *Library) withPlaylistSearchResults(items []playlistDisplay) []playlistDisplay {
+	if !l.playlistTrackSearchEnabled() || len(l.playlistSearchTracks) == 0 {
+		return items
+	}
+	out := make([]playlistDisplay, 0, len(items)+1)
+	out = append(out, playlistDisplay{
+		Name:            playlistSearchResultsName,
+		TrackCount:      len(l.playlistSearchTracks),
+		IsSearchResults: true,
+	})
+	return append(out, items...)
+}
+
 func (l *Library) applyPlaylistSourceFilter() {
 	var filtered []playlistDisplay
 	switch l.source {
@@ -626,6 +693,7 @@ func (l *Library) applyPlaylistSourceFilter() {
 	default:
 		filtered = l.allPlaylists
 	}
+	filtered = l.withPlaylistSearchResults(filtered)
 	l.playlists = filtered
 	l.filteredPlaylists = nil
 	if l.playlistCursor >= len(l.playlists) {
@@ -649,6 +717,12 @@ func (l *Library) loadPlaylistTracks() {
 		return
 	}
 	entry := l.playlists[l.playlistCursor]
+	if entry.IsSearchResults {
+		l.albumTracks = append([]models.Track(nil), l.playlistSearchTracks...)
+		l.trackCursor = 0
+		l.trackScrollOffset = 0
+		return
+	}
 	if entry.IsSubsonic {
 		l.albumTracks = nil
 		l.trackCursor = 0
@@ -837,6 +911,11 @@ func (l *Library) loadTracksForAlbum() {
 	}
 }
 
+type LibraryPlaylistSearchDebounceMsg struct {
+	Query string
+	Seq   int
+}
+
 func (l *Library) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
@@ -1018,7 +1097,7 @@ func (l *Library) updateFilterMode(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "backspace":
 		l.backspaceFilter()
-		return nil
+		return l.playlistTrackSearchCmd()
 	case "up":
 		l.moveUp()
 		return nil
@@ -1039,21 +1118,22 @@ func (l *Library) updateFilterMode(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "ctrl+t":
 		l.cycleSource()
-		return nil
+		return l.playlistTrackSearchCmd()
 	case "ctrl+f":
 		l.ToggleFavorites()
 		return nil
 	case "ctrl+l":
 		l.SetSource(SearchLocal)
+		l.clearPlaylistSearchResults()
 		return nil
 	case "ctrl+s":
 		l.SetSource(SearchSubsonic)
-		return nil
+		return l.playlistTrackSearchCmd()
 	default:
 		k := msg.Key()
 		if k.Text != "" {
 			l.appendToFilter(k.Text)
-			return nil
+			return l.playlistTrackSearchCmd()
 		}
 	}
 	return nil
@@ -1139,10 +1219,13 @@ func (l *Library) updateBrowseMode(msg tea.KeyPressMsg) tea.Cmd {
 		l.ToggleFavorites()
 	case "ctrl+t":
 		l.cycleSource()
+		return l.playlistTrackSearchCmd()
 	case "ctrl+l":
 		l.SetSource(SearchLocal)
+		l.clearPlaylistSearchResults()
 	case "ctrl+s":
 		l.SetSource(SearchSubsonic)
+		return l.playlistTrackSearchCmd()
 	default:
 		return nil
 	}
@@ -1164,6 +1247,7 @@ func (l *Library) backspaceFilter() {
 func (l *Library) clearFilter() {
 	l.filterText = ""
 	l.baseTracks = nil
+	l.clearPlaylistSearchResults()
 	switch l.browseMode {
 	case BrowseGenres:
 		l.applyGenreSourceFilter()
@@ -1195,6 +1279,7 @@ func (l *Library) applyFilter() {
 			return
 		}
 		l.filteredPlaylists = filterPlaylistDisplays(l.allPlaylists, l.filterText)
+		l.filteredPlaylists = l.withPlaylistSearchResults(l.filteredPlaylists)
 		l.playlists = l.filteredPlaylists
 		if l.playlistCursor >= len(l.playlists) {
 			l.playlistCursor = 0
@@ -2156,7 +2241,9 @@ func (l Library) renderPlaylistColumn(width, height int) string {
 		}
 		entry := items[idx]
 		display := entry.Name
-		if entry.IsSubsonic {
+		if entry.IsSearchResults {
+			display = entry.Name
+		} else if entry.IsSubsonic {
 			badge := l.subsonicBadge
 			if badge == "" {
 				badge = "S"
@@ -2348,10 +2435,25 @@ func (l Library) renderTrackColumn(width, height int) string {
 		t := tracks[idx]
 		dur := t.GetDurationFormatted()
 		title := t.Title
-		if t.Starred {
-			title = "\u2b50 " + title
+		label := ""
+		if l.browseMode == BrowsePlaylists {
+			artist := t.Artist
+			if artist == "" {
+				artist = t.AlbumArtist
+			}
+			if artist != "" {
+				title = artist + " - " + title
+			}
+			if t.Starred {
+				title = "\u2b50 " + title
+			}
+			label = fmt.Sprintf("%2d. %s", idx+1, title)
+		} else {
+			if t.Starred {
+				title = "\u2b50 " + title
+			}
+			label = fmt.Sprintf("%2d. %s", t.TrackNum, title)
 		}
-		label := fmt.Sprintf("%2d. %s", t.TrackNum, title)
 		avail := width - len(dur) - 5
 		if avail < 10 {
 			avail = 10

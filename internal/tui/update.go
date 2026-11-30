@@ -201,6 +201,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		raw := termimg.ClearAllString() + fmt.Sprintf("\x1b[s\x1b[%d;%dH%s\x1b[u", msg.Row, msg.Col, msg.ImageStr)
 		return m, tea.Raw(raw)
 
+	case modals.MultiLibrarySetupMsg:
+		return m.handleMultiLibrarySetupMsg(msg)
+
 	case modals.SearchDebounceMsg:
 		if m.activeModal == ModalSearch && m.searchModal != nil {
 			var cmd tea.Cmd
@@ -354,6 +357,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case subsonicAlbumIndexMsg:
 		return m.handleAlbumIndexMsg(msg)
+
+	case modals.LibraryPlaylistSearchDebounceMsg:
+		if m.activeModal == ModalLibrary && m.libraryModal != nil && m.libraryModal.FilterText() == msg.Query {
+			if m.subsonicClient != nil && (!m.separationActive || m.contentLibraryUsable(modals.ContentPlaylists)) {
+				return m, subsonicPlaylistTrackSearchCmd(
+					m.subsonicClient, msg.Query, msg.Seq,
+					m.libraryIDsForContent(modals.ContentPlaylists),
+				)
+			}
+		}
+		return m, nil
+
+	case subsonicPlaylistTrackSearchMsg:
+		if msg.err != nil {
+			logf("Subsonic playlist track search error: %v", msg.err)
+			return m, nil
+		}
+		if m.activeModal == ModalLibrary && m.libraryModal != nil {
+			m.libraryModal.SetPlaylistSearchResults(msg.query, msg.seq, msg.tracks)
+		}
+		return m, nil
 
 	case subsonicSearchResultsMsg:
 		if m.activeModal == ModalSearch && m.searchModal != nil {
@@ -1051,6 +1075,11 @@ func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.exploreModal != nil {
 			cmd := m.exploreModal.Update(msg)
 			return m, tea.Batch(cmd, m.explorePendingArtCmd())
+		}
+	case ModalMultiLibrary:
+		if m.multiLibraryModal != nil {
+			cmd := m.multiLibraryModal.Update(msg)
+			return m, cmd
 		}
 	}
 	return m, nil

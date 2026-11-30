@@ -32,6 +32,13 @@ type subsonicAlbumIndexMsg struct {
 	err error
 }
 
+type subsonicPlaylistTrackSearchMsg struct {
+	query  string
+	seq    int
+	tracks []models.Track
+	err    error
+}
+
 type subsonicPlaylistsMsg struct {
 	playlists []api.PlaylistInfo
 	err       error

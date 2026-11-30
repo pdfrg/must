@@ -67,3 +67,15 @@ func TestLibraryIDsForContent(t *testing.T) {
 		t.Fatalf("inactive albums IDs = %v, want nil", got)
 	}
 }
+
+func TestMusicFoldersPromptOpensSetupWhenUnconfigured(t *testing.T) {
+	m := testMultiLibraryModel("auto", nil, nil, nil)
+	m.styles = &config.ThemeStyles{}
+	got, _ := m.handleMusicFoldersMsg(subsonicMusicFoldersMsg{
+		folders: []api.MusicFolder{{ID: 1, Name: "Music Library"}, {ID: 2, Name: "Singles and Playlists"}},
+	})
+	updated := got.(Model)
+	if updated.activeModal != ModalMultiLibrary || updated.multiLibraryModal == nil {
+		t.Fatalf("setup modal not opened: activeModal=%v modal=%v", updated.activeModal, updated.multiLibraryModal)
+	}
+}

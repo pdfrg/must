@@ -578,6 +578,25 @@ func subsonicGenreAlbumsCmd(client *api.SubsonicClient, genreName string, librar
 	}
 }
 
+func subsonicPlaylistTrackSearchCmd(
+	client *api.SubsonicClient, query string, seq int, libraryIDs []int,
+) tea.Cmd {
+	return func() tea.Msg {
+		if client == nil {
+			return subsonicPlaylistTrackSearchMsg{query: query, seq: seq, err: fmt.Errorf("subsonic not configured")}
+		}
+		result, err := client.Search3Filtered(query, 0, 0, 50, libraryIDs)
+		if err != nil {
+			return subsonicPlaylistTrackSearchMsg{query: query, seq: seq, err: err}
+		}
+		return subsonicPlaylistTrackSearchMsg{
+			query:  query,
+			seq:    seq,
+			tracks: client.ChildrenToTracks(result.Song),
+		}
+	}
+}
+
 func subsonicStarredCmd(client *api.SubsonicClient, libraryIDs []int) tea.Cmd {
 	return func() tea.Msg {
 		if client == nil {

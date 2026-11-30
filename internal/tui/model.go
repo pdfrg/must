@@ -46,6 +46,7 @@ const (
 	ModalSleepTimer
 	ModalTempDirs
 	ModalExplore
+	ModalMultiLibrary
 )
 
 type Model struct {
@@ -70,11 +71,12 @@ type Model struct {
 	subsonicClient *api.SubsonicClient
 	themeWatcher   *config.ThemeWatcher
 
-	musicFolders       []api.MusicFolder
-	musicFoldersLoaded bool
-	musicFoldersErr    error
-	separationActive   bool
-	multiLibraryHinted bool
+	musicFolders         []api.MusicFolder
+	musicFoldersLoaded   bool
+	musicFoldersErr      error
+	separationActive     bool
+	multiLibraryHinted   bool
+	multiLibraryPrompted bool
 
 	albumIndex        map[string]struct{}
 	albumIndexLoaded  bool
@@ -178,17 +180,18 @@ type Model struct {
 	playlistWidget *widgets.Playlist
 	footer         *widgets.Footer
 
-	libraryModal    *modals.Library
-	searchModal     *modals.Search
-	helpModal       *modals.Help
-	galleryModal    *modals.Gallery
-	optionsModal    *modals.Options
-	sleepTimerModal *modals.SleepTimer
-	tempDirsModal   *modals.TempDirs
-	exploreModal    *modals.Explore
-	exploreSeq      int
-	viewport        viewport.Model
-	viewportReady   bool
+	libraryModal      *modals.Library
+	searchModal       *modals.Search
+	helpModal         *modals.Help
+	galleryModal      *modals.Gallery
+	optionsModal      *modals.Options
+	sleepTimerModal   *modals.SleepTimer
+	tempDirsModal     *modals.TempDirs
+	exploreModal      *modals.Explore
+	multiLibraryModal *modals.MultiLibrarySetup
+	exploreSeq        int
+	viewport          viewport.Model
+	viewportReady     bool
 
 	saveInput         textinput.Model
 	savingPlaylist    bool

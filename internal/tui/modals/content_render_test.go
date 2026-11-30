@@ -74,3 +74,57 @@ func TestLibraryContentTabsAndHelp(t *testing.T) {
 		t.Fatalf("playlists help should not advertise genre cycling: %q", help)
 	}
 }
+
+func TestPlaylistTrackColumnShowsArtistAndPlaylistPosition(t *testing.T) {
+	styles := searchTestStyles()
+	l := NewLibrary(styles, nil)
+	l.browseMode = BrowsePlaylists
+	l.albumTracks = []models.Track{{
+		TrackNum: 7, Artist: "Radiohead", Title: "Creep", Duration: 238,
+	}}
+
+	plain := ansi.Strip(l.renderTrackColumn(60, 1))
+	if !strings.Contains(plain, "1. Radiohead - Creep") {
+		t.Fatalf("playlist track row = %q", plain)
+	}
+	if strings.Contains(plain, "07.") {
+		t.Fatalf("playlist track row used album track number: %q", plain)
+	}
+}
+
+func TestPlaylistFilterAddsSearchResultsRow(t *testing.T) {
+	styles := searchTestStyles()
+	l := NewLibrary(styles, nil)
+	l.SetSize(100, 20)
+	l.SetSeparation(true)
+	l.switchContent(ContentPlaylists)
+	l.filterText = "creep"
+	l.playlistSearchSeq = 1
+	l.SetPlaylistSearchResults("creep", 1, []models.Track{{
+		Artist: "Radiohead", Title: "Creep", Duration: 238,
+	}})
+
+	plain := ansi.Strip(l.View())
+	if !strings.Contains(plain, "Search results (1)") {
+		t.Fatalf("synthetic search results row missing: %q", plain)
+	}
+	if !strings.Contains(plain, "1. Radiohead - Creep") {
+		t.Fatalf("matching track missing from playlist view: %q", plain)
+	}
+}
+
+func TestMultiLibrarySetupDefaultsAssignsLibraries(t *testing.T) {
+	styles := searchTestStyles()
+	m := NewMultiLibrarySetup(styles)
+	m.SetLibraries(
+		[]api.MusicFolder{{ID: 1, Name: "Music Library"}, {ID: 2, Name: "Singles and Playlists"}},
+		nil, nil,
+	)
+	albums, singles := m.selectedIDs()
+	if len(albums) != 1 || albums[0] != 1 {
+		t.Fatalf("albums = %v, want [1]", albums)
+	}
+	if len(singles) != 1 || singles[0] != 2 {
+		t.Fatalf("singles = %v, want [2]", singles)
+	}
+}

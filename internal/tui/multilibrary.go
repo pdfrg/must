@@ -169,7 +169,7 @@ func (m Model) configuredLibrarySummary(ids []int) string {
 	return strings.Join(parts, ", ")
 }
 
-func (m *Model) handleMusicFoldersMsg(msg subsonicMusicFoldersMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleMusicFoldersMsg(msg subsonicMusicFoldersMsg) (tea.Model, tea.Cmd) {
 	m.musicFolders = msg.folders
 	m.musicFoldersLoaded = true
 	m.musicFoldersErr = msg.err
@@ -182,26 +182,42 @@ func (m *Model) handleMusicFoldersMsg(msg subsonicMusicFoldersMsg) (tea.Model, t
 		}
 	}
 
+	needsSetup := m.multiLibraryMode() == "auto" &&
+		m.musicFoldersErr == nil &&
+		len(m.musicFolders) > 1 &&
+		(len(m.albumLibraryIDs()) == 0 || len(m.singlesLibraryIDs()) == 0 || !m.libraryIDsValid())
+	if needsSetup && !m.multiLibraryPrompted {
+		m.multiLibraryPrompted = true
+		if m.activeModal == ModalNone {
+			m.multiLibraryModal = modals.NewMultiLibrarySetup(m.styles)
+			m.multiLibraryModal.SetLibraries(m.musicFolders, m.albumLibraryIDs(), m.singlesLibraryIDs())
+			m.multiLibraryModal.SetSize(m.width, m.height)
+			m.activeModal = ModalMultiLibrary
+			cmds = append(cmds, clearKittyImagesCmdIf(m.imageProtocol))
+			return m, tea.Batch(cmds...)
+		}
+	}
+
 	if m.musicFoldersErr != nil {
 		if m.multiLibraryMode() == "on" && m.separationActive {
-			cmds = append(cmds, setStatus(m, "Subsonic library discovery failed: "+msg.err.Error(), true))
+			cmds = append(cmds, setStatus(&m, "Subsonic library discovery failed: "+msg.err.Error(), true))
 		}
 	} else if m.multiLibraryMode() == "on" && !m.libraryIDsValid() {
 		if !m.multiLibraryHinted {
 			m.multiLibraryHinted = true
-			cmds = append(cmds, setStatus(m, "Subsonic multi-library error: configured library ID not found", true))
+			cmds = append(cmds, setStatus(&m, "Subsonic multi-library error: configured library ID not found", true))
 		}
 	} else if !m.separationActive && m.multiLibraryMode() == "auto" && len(m.musicFolders) > 1 {
 		if len(m.albumLibraryIDs()) == 0 || len(m.singlesLibraryIDs()) == 0 {
 			if !m.multiLibraryHinted {
 				m.multiLibraryHinted = true
 				hint := fmt.Sprintf("Subsonic: %d libraries found (%s). Set album_library_ids and singles_library_ids to separate them.", len(m.musicFolders), m.libraryListSummary())
-				cmds = append(cmds, setStatus(m, hint, false))
+				cmds = append(cmds, setStatus(&m, hint, false))
 			}
 		} else if !m.libraryIDsValid() {
 			if !m.multiLibraryHinted {
 				m.multiLibraryHinted = true
-				cmds = append(cmds, setStatus(m, "Subsonic multi-library disabled: configured library ID not found", true))
+				cmds = append(cmds, setStatus(&m, "Subsonic multi-library disabled: configured library ID not found", true))
 			}
 		}
 	}
@@ -224,14 +240,14 @@ func (m *Model) handleMusicFoldersMsg(msg subsonicMusicFoldersMsg) (tea.Model, t
 	return m, tea.Batch(cmds...)
 }
 
-func (m *Model) handleAlbumIndexMsg(msg subsonicAlbumIndexMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleAlbumIndexMsg(msg subsonicAlbumIndexMsg) (tea.Model, tea.Cmd) {
 	m.albumIndexLoading = false
 	if msg.err != nil {
 		m.albumIndexErr = msg.err
 		m.albumIndexLoaded = false
 		m.albumIndexAt = time.Now()
 		m.deferredArtistID = ""
-		return m, setStatus(m, "Subsonic album library index unavailable: "+msg.err.Error(), true)
+		return m, setStatus(&m, "Subsonic album library index unavailable: "+msg.err.Error(), true)
 	}
 
 	m.albumIndex = msg.ids
@@ -255,4 +271,45 @@ func (m Model) albumIndexForContent(content modals.ContentKind) map[string]struc
 		return nil
 	}
 	return m.albumIndex
+}
+
+func (m Model) handleMultiLibrarySetupMsg(msg modals.MultiLibrarySetupMsg) (tea.Model, tea.Cmd) {
+	m.activeModal = ModalNone
+	m.multiLibraryModal = nil
+
+	if msg.Closed && msg.Disable {
+		m.cfg.Subsonic.MultiLibrary = "off"
+		if err := m.cfg.Save(); err != nil {
+			m.refreshSeparation()
+			return m, setStatus(&m, "Could not save multi-library setting: "+err.Error(), true)
+		}
+		m.refreshSeparation()
+		return m, setStatus(&m, "Navidrome multi-library prompts disabled", false)
+	}
+	if msg.Closed {
+		return m, setStatus(&m, "Multi-library setup skipped for now", false)
+	}
+	if len(msg.AlbumIDs) == 0 || len(msg.SinglesIDs) == 0 {
+		m.refreshSeparation()
+		return m, setStatus(&m, "Multi-library setup needs at least one Albums and one Playlists & Singles library", true)
+	}
+
+	m.cfg.Subsonic.MultiLibrary = "auto"
+	m.cfg.Subsonic.AlbumLibraryIDs = msg.AlbumIDs
+	m.cfg.Subsonic.SinglesLibraryIDs = msg.SinglesIDs
+	saveErr := m.cfg.Save()
+	m.refreshSeparation()
+
+	var cmds []tea.Cmd
+	if m.separationActive {
+		if cmd := m.startAlbumIndexIfNeeded(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+	if saveErr != nil {
+		cmds = append(cmds, setStatus(&m, "Multi-library enabled for this session, but config save failed: "+saveErr.Error(), true))
+	} else {
+		cmds = append(cmds, setStatus(&m, "Navidrome multi-library enabled", false))
+	}
+	return m, tea.Batch(cmds...)
 }

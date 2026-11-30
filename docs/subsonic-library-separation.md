@@ -1,6 +1,6 @@
 # Subsonic library separation plan
 
-Status: **phase 1 implemented**.
+Status: **phase 1 implemented, including auto-discovery setup and playlist filtering/search**.
 Scope: must TUI and Subsonic client. No local DB schema changes.
 Target: **Navidrome >= 0.65** for the separated experience. Older servers keep
 working, but filtered `search3` results may include cross-library artists.
@@ -711,6 +711,12 @@ Update:
 5. Album-ID index for `getArtist` post-filtering.
 6. `must ctl library` shows detected libraries, configured IDs/names, and mode.
 7. One-time hint when Navidrome has multiple libraries but must is unconfigured.
+
+### Post-phase-1 additions
+
+- Zero-config Navidrome library setup prompt with heuristic prefill and explicit confirmation.
+- Playlist track rows show `Artist - Title` and playlist position.
+- Playlist filtering also searches the singles library via filtered `search3` and exposes a synthetic `Search results (N)` row. No playlist-content parsing.
 
 ### Phase 1.5 — polish
 

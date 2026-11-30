@@ -365,6 +365,11 @@ func (m Model) renderModal() string {
 			m.exploreModal.SetSize(m.width, m.height)
 			return m.exploreModal.View()
 		}
+	case ModalMultiLibrary:
+		if m.multiLibraryModal != nil {
+			m.multiLibraryModal.SetSize(m.width, m.height)
+			return m.multiLibraryModal.View()
+		}
 	}
 	return ""
 }
