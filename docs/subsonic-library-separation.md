@@ -773,6 +773,14 @@ Remaining:
 
 Use this wording in release notes / commit notes when this lands:
 
+> **Why split libraries?** Keep full albums in one Navidrome library and singles,
+> EPs, and loose tracks in another: album browsing stays clean, while the same
+> server still manages and plays everything. The Subsonic API normally merges
+> those libraries into one flat catalog. Must mirrors the split instead — album
+> browsing and search stay scoped to your album library, while singles and
+> playlists get their own **Playlists & Singles** view. One app, one queue, both
+> collections, without singles cluttering your album library.
+>
 > Navidrome users: upgrading to **Navidrome 0.65 or newer is recommended** if you
 > want to use must's multi-library features. Navidrome 0.65 fixes library-scoped
 > `search3` artist results and artist counts. Must now detects multiple Navidrome

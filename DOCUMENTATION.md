@@ -398,6 +398,26 @@ leaving the view rebuild from server/DB truth.
 
 When configured, Subsonic search is available through IPC commands and the search modal:
 
+#### Why split Navidrome libraries?
+
+Navidrome can expose multiple libraries, each backed by a separate folder.
+A common setup is one library for full albums and another for singles, EPs,
+loose tracks, and playlist fodder. This keeps the album side clean in Navidrome
+— one-track releases don't pad album grids or artist album counts — while the
+same server still manages and plays everything.
+
+The Subsonic API normally merges those libraries into one flat catalog, so that
+separation disappears in clients. must's `multi_library` support maps library
+IDs to roles: the **Albums** view and album search stay scoped to the album
+library, while **Playlists & Singles** covers playlists and track search in the
+singles library. You get one app and one queue for both, but searching albums
+doesn't return a pile of singles, and your album browsing stays clean.
+
+If you only have one Navidrome library — or prefer the original merged/old UI —
+you don't need to configure anything. `multi_library = "off"` keeps the merged
+catalog; `"single"` filters the old UI to one library without content tabs.
+Navidrome 0.65+ is recommended for correct library-scoped `search3` results.
+
 - **IPC `find`/`play`**: Use `subsonic:artist:<q>`, `subsonic:album:<q>`, `subsonic:song:<q>` (alias `track`/`title`), `subsonic:genre:<q>`, or `subsonic:year:<y>` for field-specific remote search. Plain `subsonic:<q>` does a combined artist/album/song search. For exact, ambiguity-free playback use `subsonic:songid:<id>` (single track via `getSong`) or `subsonic:albumid:<id>` (full album via `getAlbum`).
 - **Server name alias**: The config `server_name` value can be used as a prefix instead of `subsonic`. Example: with `server_name = "Navidrome"`, use `navidrome:radiohead` — it normalizes to `subsonic:radiohead`.
 - **Search modal**: Three source modes cycled via `Ctrl+t`: Local only (`Ctrl+l`), Subsonic only (`Ctrl+s`), or Both combined. Searches artists, albums, tracks, and playlists — use `playlist:<q>` for a playlist-targeted search, or plain text to match playlist names alongside other results.
