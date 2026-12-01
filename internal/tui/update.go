@@ -209,7 +209,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var cmd tea.Cmd
 			if m.subsonicClient != nil && m.searchModal.SourceWantsSubsonic() {
 				content := m.searchModal.Content()
-				if !m.separationActive || m.contentLibraryUsable(content) {
+				if m.contentLibraryUsable(content) {
 					cmd = subsonicSearchCmd(
 						m.subsonicClient, msg.Query, content,
 						m.libraryIDsForContent(modals.ContentAlbums),
@@ -360,7 +360,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case modals.LibraryPlaylistSearchDebounceMsg:
 		if m.activeModal == ModalLibrary && m.libraryModal != nil && m.libraryModal.FilterText() == msg.Query {
-			if m.subsonicClient != nil && (!m.separationActive || m.contentLibraryUsable(modals.ContentPlaylists)) {
+			if m.subsonicClient != nil && m.contentLibraryUsable(modals.ContentPlaylists) {
 				return m, subsonicPlaylistTrackSearchCmd(
 					m.subsonicClient, msg.Query, msg.Seq,
 					m.libraryIDsForContent(modals.ContentPlaylists),
@@ -1009,7 +1009,7 @@ func (m Model) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				content := m.searchModal.Content()
 				if id := m.searchModal.PendingSubsonicArtistID; id != "" {
 					m.searchModal.PendingSubsonicArtistID = ""
-					if !m.separationActive || m.contentLibraryUsable(content) {
+					if m.contentLibraryUsable(content) {
 						if cmd := m.startAlbumIndexIfNeeded(); cmd != nil {
 							extra = append(extra, cmd)
 						}
@@ -1094,14 +1094,14 @@ func (m Model) handleLibraryModalInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 	content := m.libraryModal.Content()
 	var extra []tea.Cmd
 	if m.subsonicClient != nil {
-		if m.separationActive && content == modals.ContentAlbums && !m.albumIndexFresh() {
+		if m.albumContentFiltered() && content == modals.ContentAlbums && !m.albumIndexFresh() {
 			if indexCmd := m.startAlbumIndexIfNeeded(); indexCmd != nil {
 				extra = append(extra, indexCmd)
 			}
 		}
 		if id := m.libraryModal.PendingFetchArtistID; id != "" {
 			m.libraryModal.PendingFetchArtistID = ""
-			if m.separationActive && content == modals.ContentAlbums {
+			if m.albumContentFiltered() && content == modals.ContentAlbums {
 				if !m.contentLibraryUsable(content) {
 					// Configured album library is invalid; leave the pane empty.
 				} else if m.albumIndexFresh() {
@@ -1119,13 +1119,13 @@ func (m Model) handleLibraryModalInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if name := m.libraryModal.PendingFetchGenreName; name != "" {
 			m.libraryModal.PendingFetchGenreName = ""
-			if !m.separationActive || m.contentLibraryUsable(content) {
+			if m.contentLibraryUsable(content) {
 				extra = append(extra, subsonicGenreAlbumsCmd(m.subsonicClient, name, m.libraryIDsForContent(content)))
 			}
 		}
 		if m.libraryModal.PendingFetchStarred {
 			m.libraryModal.PendingFetchStarred = false
-			if !m.separationActive || m.contentLibraryUsable(content) {
+			if m.contentLibraryUsable(content) {
 				extra = append(extra, subsonicStarredCmd(m.subsonicClient, m.libraryIDsForContent(content)))
 			}
 		}
@@ -1481,8 +1481,8 @@ func (m Model) openLibrary() (tea.Model, tea.Cmd) {
 
 	// If Subsonic is configured, fetch artists and genres for Subsonic tabs.
 	if m.subsonicClient != nil {
-		if !m.separationActive || m.contentLibraryUsable(modals.ContentAlbums) {
-			if m.separationActive {
+		if m.contentLibraryUsable(modals.ContentAlbums) {
+			if m.albumContentFiltered() {
 				if indexCmd := m.startAlbumIndexIfNeeded(); indexCmd != nil {
 					cmds = append(cmds, indexCmd)
 				}

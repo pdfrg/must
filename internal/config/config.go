@@ -96,9 +96,10 @@ type SubsonicConfig struct {
 	Password          string `toml:"password" comment:"Subsonic password or hex-encoded token"`
 	ServerName        string `toml:"server_name" comment:"display name for the server (default: Subsonic)"`
 	ServerBadge       string `toml:"server_badge" comment:"2-char badge shown next to remote tracks (default: S)"`
-	MultiLibrary      string `toml:"multi_library" comment:"Navidrome multi-library separation: auto, on, or off (default: auto)\nauto enables separated Albums / Playlists & Singles views when the configured IDs are valid and the server exposes multiple libraries"`
+	MultiLibrary      string `toml:"multi_library" comment:"Navidrome multi-library separation: auto, single, on, or off (default: auto)\nauto enables separated Albums / Playlists & Singles views when the configured IDs are valid and the server exposes multiple libraries\nsingle filters the old UI to single_library_ids without content tabs"`
 	AlbumLibraryIDs   []int  `toml:"album_library_ids" comment:"Navidrome library IDs for full albums, from getMusicFolders (default: [])\nempty means legacy unfiltered behavior"`
 	SinglesLibraryIDs []int  `toml:"singles_library_ids" comment:"Navidrome library IDs for playlists and singles, from getMusicFolders (default: [])\nempty means legacy unfiltered behavior; does not filter getPlaylists"`
+	SingleLibraryIDs  []int  `toml:"single_library_ids" comment:"Navidrome library IDs used by multi_library = 'single' (default: [])\nfilters the old UI to these libraries without Albums / Playlists & Singles tabs"`
 }
 
 type TerminalPaletteConfig struct {
@@ -303,13 +304,14 @@ func (c *Config) applyDefaults() {
 	switch strings.ToLower(strings.TrimSpace(c.Subsonic.MultiLibrary)) {
 	case "", "auto":
 		c.Subsonic.MultiLibrary = "auto"
-	case "on", "off":
+	case "single", "on", "off":
 		c.Subsonic.MultiLibrary = strings.ToLower(strings.TrimSpace(c.Subsonic.MultiLibrary))
 	default:
 		c.Subsonic.MultiLibrary = "auto"
 	}
 	c.Subsonic.AlbumLibraryIDs = normalizeLibraryIDs(c.Subsonic.AlbumLibraryIDs)
 	c.Subsonic.SinglesLibraryIDs = normalizeLibraryIDs(c.Subsonic.SinglesLibraryIDs)
+	c.Subsonic.SingleLibraryIDs = normalizeLibraryIDs(c.Subsonic.SingleLibraryIDs)
 
 	if c.TitleAnimation != "machine" && c.TitleAnimation != "human" {
 		c.TitleAnimation = "off"

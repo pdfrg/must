@@ -19,6 +19,7 @@ import (
 	"github.com/pdfrg/must/internal/mpv"
 	"github.com/pdfrg/must/internal/navidrome"
 	"github.com/pdfrg/must/internal/playlist"
+	"github.com/pdfrg/must/internal/tui/modals"
 )
 
 func (m Model) handleCtlCommand(cmd string, args []string) (Model, ctl.CtlResult, tea.Cmd) {
@@ -1020,7 +1021,8 @@ func (m Model) ctlLibrary() ctl.CtlResult {
 			}
 			fmt.Fprintf(&b, "  Configured album libraries:   %s\n", m.configuredLibrarySummary(m.albumLibraryIDs()))
 			fmt.Fprintf(&b, "  Configured singles libraries: %s\n", m.configuredLibrarySummary(m.singlesLibraryIDs()))
-			active := m.computeSeparationActive()
+			fmt.Fprintf(&b, "  Configured single library:    %s\n", m.configuredLibrarySummary(m.singleLibraryIDs()))
+			active := m.computeSeparationActive() || m.singleLibraryActive()
 			state := "inactive"
 			if active {
 				state = "active"
@@ -1028,7 +1030,7 @@ func (m Model) ctlLibrary() ctl.CtlResult {
 			fmt.Fprintf(&b, "  Multi-library mode: %s (%s)\n", m.multiLibraryMode(), state)
 		}
 
-		artists, err := m.subsonicClient.GetArtists()
+		artists, err := m.subsonicClient.GetArtistsFiltered(m.libraryIDsForContent(modals.ContentAlbums))
 		if err == nil {
 			var artistCount, albumCount int
 			for _, idx := range artists.Index {

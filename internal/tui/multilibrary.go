@@ -14,7 +14,7 @@ const albumLibraryIndexTTL = 10 * time.Minute
 func (m Model) multiLibraryMode() string {
 	mode := strings.ToLower(strings.TrimSpace(m.cfg.Subsonic.MultiLibrary))
 	switch mode {
-	case "on", "off":
+	case "single", "on", "off":
 		return mode
 	default:
 		return "auto"
@@ -29,14 +29,11 @@ func (m Model) singlesLibraryIDs() []int {
 	return m.cfg.Subsonic.SinglesLibraryIDs
 }
 
-func (m Model) contentLibraryUsable(content modals.ContentKind) bool {
-	if !m.separationActive {
-		return true
-	}
-	ids := m.albumLibraryIDs()
-	if content == modals.ContentPlaylists {
-		ids = m.singlesLibraryIDs()
-	}
+func (m Model) singleLibraryIDs() []int {
+	return m.cfg.Subsonic.SingleLibraryIDs
+}
+
+func (m Model) idsValid(ids []int) bool {
 	if len(ids) == 0 || !m.musicFoldersLoaded || m.musicFoldersErr != nil {
 		return false
 	}
@@ -52,7 +49,35 @@ func (m Model) contentLibraryUsable(content modals.ContentKind) bool {
 	return true
 }
 
+func (m Model) libraryIDsValid() bool {
+	return m.idsValid(m.albumLibraryIDs()) && m.idsValid(m.singlesLibraryIDs())
+}
+
+func (m Model) singleLibraryActive() bool {
+	return m.subsonicClient != nil && m.multiLibraryMode() == "single" && m.idsValid(m.singleLibraryIDs())
+}
+
+func (m Model) contentLibraryUsable(content modals.ContentKind) bool {
+	if m.multiLibraryMode() == "single" {
+		return m.singleLibraryActive()
+	}
+	if !m.separationActive {
+		return true
+	}
+	ids := m.albumLibraryIDs()
+	if content == modals.ContentPlaylists {
+		ids = m.singlesLibraryIDs()
+	}
+	return m.idsValid(ids)
+}
+
 func (m Model) libraryIDsForContent(content modals.ContentKind) []int {
+	if m.multiLibraryMode() == "single" {
+		if m.singleLibraryActive() {
+			return m.singleLibraryIDs()
+		}
+		return nil
+	}
 	if !m.separationActive || !m.contentLibraryUsable(content) {
 		return nil
 	}
@@ -62,27 +87,23 @@ func (m Model) libraryIDsForContent(content modals.ContentKind) []int {
 	return m.albumLibraryIDs()
 }
 
-func (m Model) libraryIDsValid() bool {
-	if len(m.albumLibraryIDs()) == 0 || len(m.singlesLibraryIDs()) == 0 {
-		return false
+func (m Model) albumContentFiltered() bool {
+	return m.separationActive || m.singleLibraryActive()
+}
+
+func (m Model) albumIndexLibraryIDs() []int {
+	if m.multiLibraryMode() == "single" {
+		return m.singleLibraryIDs()
 	}
-	if !m.musicFoldersLoaded || m.musicFoldersErr != nil {
-		return false
-	}
-	known := make(map[int]bool, len(m.musicFolders))
-	for _, f := range m.musicFolders {
-		known[f.ID] = true
-	}
-	for _, id := range append(append([]int{}, m.albumLibraryIDs()...), m.singlesLibraryIDs()...) {
-		if !known[id] {
-			return false
-		}
-	}
-	return true
+	return m.albumLibraryIDs()
 }
 
 func (m Model) computeSeparationActive() bool {
-	if m.subsonicClient == nil || m.multiLibraryMode() == "off" {
+	if m.subsonicClient == nil {
+		return false
+	}
+	mode := m.multiLibraryMode()
+	if mode == "off" || mode == "single" {
 		return false
 	}
 	if len(m.albumLibraryIDs()) == 0 || len(m.singlesLibraryIDs()) == 0 {
@@ -91,7 +112,7 @@ func (m Model) computeSeparationActive() bool {
 	if !m.musicFoldersLoaded {
 		return false
 	}
-	if m.multiLibraryMode() == "on" {
+	if mode == "on" {
 		return true
 	}
 	if m.musicFoldersErr != nil || len(m.musicFolders) < 2 {
@@ -120,7 +141,7 @@ func (m Model) albumIndexFresh() bool {
 }
 
 func (m *Model) startAlbumIndexIfNeeded() tea.Cmd {
-	if m.subsonicClient == nil || !m.separationActive || m.albumIndexLoading || m.albumIndexFresh() {
+	if m.subsonicClient == nil || !m.albumContentFiltered() || m.albumIndexLoading || m.albumIndexFresh() {
 		return nil
 	}
 	if !m.contentLibraryUsable(modals.ContentAlbums) {
@@ -130,7 +151,7 @@ func (m *Model) startAlbumIndexIfNeeded() tea.Cmd {
 		return nil
 	}
 	m.albumIndexLoading = true
-	return subsonicAlbumIndexCmd(m.subsonicClient, m.albumLibraryIDs())
+	return subsonicAlbumIndexCmd(m.subsonicClient, m.albumIndexLibraryIDs())
 }
 
 func (m Model) libraryName(id int) string {
@@ -176,7 +197,7 @@ func (m Model) handleMusicFoldersMsg(msg subsonicMusicFoldersMsg) (tea.Model, te
 	changed := m.refreshSeparation()
 
 	var cmds []tea.Cmd
-	if m.separationActive {
+	if m.albumContentFiltered() {
 		if cmd := m.startAlbumIndexIfNeeded(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
@@ -190,7 +211,7 @@ func (m Model) handleMusicFoldersMsg(msg subsonicMusicFoldersMsg) (tea.Model, te
 		m.multiLibraryPrompted = true
 		if m.activeModal == ModalNone {
 			m.multiLibraryModal = modals.NewMultiLibrarySetup(m.styles)
-			m.multiLibraryModal.SetLibraries(m.musicFolders, m.albumLibraryIDs(), m.singlesLibraryIDs())
+			m.multiLibraryModal.SetLibraries(m.musicFolders, m.albumLibraryIDs(), m.singlesLibraryIDs(), m.singleLibraryIDs())
 			m.multiLibraryModal.SetSize(m.width, m.height)
 			m.activeModal = ModalMultiLibrary
 			cmds = append(cmds, clearKittyImagesCmdIf(m.imageProtocol))
@@ -206,6 +227,11 @@ func (m Model) handleMusicFoldersMsg(msg subsonicMusicFoldersMsg) (tea.Model, te
 		if !m.multiLibraryHinted {
 			m.multiLibraryHinted = true
 			cmds = append(cmds, setStatus(&m, "Subsonic multi-library error: configured library ID not found", true))
+		}
+	} else if m.multiLibraryMode() == "single" && !m.singleLibraryActive() {
+		if !m.multiLibraryHinted {
+			m.multiLibraryHinted = true
+			cmds = append(cmds, setStatus(&m, "Subsonic single-library mode needs a valid single_library_ids entry", true))
 		}
 	} else if !m.separationActive && m.multiLibraryMode() == "auto" && len(m.musicFolders) > 1 {
 		if len(m.albumLibraryIDs()) == 0 || len(m.singlesLibraryIDs()) == 0 {
@@ -264,7 +290,7 @@ func (m Model) handleAlbumIndexMsg(msg subsonicAlbumIndexMsg) (tea.Model, tea.Cm
 }
 
 func (m Model) albumIndexForContent(content modals.ContentKind) map[string]struct{} {
-	if !m.separationActive || content != modals.ContentAlbums {
+	if content != modals.ContentAlbums || !m.albumContentFiltered() {
 		return nil
 	}
 	if !m.albumIndexLoaded || m.albumIndexErr != nil {
@@ -289,27 +315,46 @@ func (m Model) handleMultiLibrarySetupMsg(msg modals.MultiLibrarySetupMsg) (tea.
 	if msg.Closed {
 		return m, setStatus(&m, "Multi-library setup skipped for now", false)
 	}
-	if len(msg.AlbumIDs) == 0 || len(msg.SinglesIDs) == 0 {
+
+	singleMode := len(msg.SingleIDs) > 0
+	splitMode := len(msg.AlbumIDs) > 0 || len(msg.SinglesIDs) > 0
+	if singleMode && splitMode {
+		m.refreshSeparation()
+		return m, setStatus(&m, "Choose either a single library or an Albums / Playlists & Singles split", true)
+	}
+	if !singleMode && (len(msg.AlbumIDs) == 0 || len(msg.SinglesIDs) == 0) {
 		m.refreshSeparation()
 		return m, setStatus(&m, "Multi-library setup needs at least one Albums and one Playlists & Singles library", true)
 	}
 
-	m.cfg.Subsonic.MultiLibrary = "auto"
-	m.cfg.Subsonic.AlbumLibraryIDs = msg.AlbumIDs
-	m.cfg.Subsonic.SinglesLibraryIDs = msg.SinglesIDs
+	if singleMode {
+		m.cfg.Subsonic.MultiLibrary = "single"
+		m.cfg.Subsonic.SingleLibraryIDs = msg.SingleIDs
+		m.cfg.Subsonic.AlbumLibraryIDs = nil
+		m.cfg.Subsonic.SinglesLibraryIDs = nil
+	} else {
+		m.cfg.Subsonic.MultiLibrary = "auto"
+		m.cfg.Subsonic.AlbumLibraryIDs = msg.AlbumIDs
+		m.cfg.Subsonic.SinglesLibraryIDs = msg.SinglesIDs
+		m.cfg.Subsonic.SingleLibraryIDs = nil
+	}
 	saveErr := m.cfg.Save()
 	m.refreshSeparation()
 
 	var cmds []tea.Cmd
-	if m.separationActive {
+	if m.albumContentFiltered() {
 		if cmd := m.startAlbumIndexIfNeeded(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
+	label := "Navidrome multi-library enabled"
+	if singleMode {
+		label = "Navidrome single-library mode enabled"
+	}
 	if saveErr != nil {
-		cmds = append(cmds, setStatus(&m, "Multi-library enabled for this session, but config save failed: "+saveErr.Error(), true))
+		cmds = append(cmds, setStatus(&m, label+" for this session, but config save failed: "+saveErr.Error(), true))
 	} else {
-		cmds = append(cmds, setStatus(&m, "Navidrome multi-library enabled", false))
+		cmds = append(cmds, setStatus(&m, label, false))
 	}
 	return m, tea.Batch(cmds...)
 }

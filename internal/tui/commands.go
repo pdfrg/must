@@ -1151,7 +1151,7 @@ func (m *Model) randomLocalAlbumTracks() ([]models.Track, error) {
 }
 
 func (m *Model) randomSubsonicAlbumTracks() ([]models.Track, error) {
-	if m.separationActive && !m.contentLibraryUsable(modals.ContentAlbums) {
+	if !m.contentLibraryUsable(modals.ContentAlbums) {
 		return nil, fmt.Errorf("album library configuration is invalid")
 	}
 	albums, err := m.subsonicClient.GetAlbumList2Filtered(

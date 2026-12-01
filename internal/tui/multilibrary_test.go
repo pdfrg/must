@@ -9,10 +9,15 @@ import (
 )
 
 func testMultiLibraryModel(mode string, albumIDs, singlesIDs []int, folders []api.MusicFolder) Model {
+	return testMultiLibraryModelWithSingle(mode, albumIDs, singlesIDs, nil, folders)
+}
+
+func testMultiLibraryModelWithSingle(mode string, albumIDs, singlesIDs, singleIDs []int, folders []api.MusicFolder) Model {
 	cfg := config.DefaultConfig()
 	cfg.Subsonic.MultiLibrary = mode
 	cfg.Subsonic.AlbumLibraryIDs = albumIDs
 	cfg.Subsonic.SinglesLibraryIDs = singlesIDs
+	cfg.Subsonic.SingleLibraryIDs = singleIDs
 	client, _ := api.NewSubsonicClient("http://localhost:4533", "u", "p", "Navidrome", "ND")
 	return Model{
 		cfg:                cfg,
@@ -77,5 +82,29 @@ func TestMusicFoldersPromptOpensSetupWhenUnconfigured(t *testing.T) {
 	updated := got.(Model)
 	if updated.activeModal != ModalMultiLibrary || updated.multiLibraryModal == nil {
 		t.Fatalf("setup modal not opened: activeModal=%v modal=%v", updated.activeModal, updated.multiLibraryModal)
+	}
+}
+
+func TestSingleLibraryMode(t *testing.T) {
+	folders := []api.MusicFolder{{ID: 1, Name: "Music"}, {ID: 2, Name: "Playlists"}}
+	m := testMultiLibraryModelWithSingle("single", nil, nil, []int{1}, folders)
+
+	if m.computeSeparationActive() {
+		t.Fatal("single mode should not activate split content tabs")
+	}
+	if !m.singleLibraryActive() {
+		t.Fatal("single mode should be active with a valid library ID")
+	}
+	if !m.albumContentFiltered() {
+		t.Fatal("single mode should still filter album/artist results")
+	}
+	if got := m.libraryIDsForContent(modals.ContentAlbums); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("albums IDs = %v, want [1]", got)
+	}
+	if got := m.libraryIDsForContent(modals.ContentPlaylists); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("playlists IDs = %v, want [1]", got)
+	}
+	if got := m.albumIndexLibraryIDs(); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("album index IDs = %v, want [1]", got)
 	}
 }

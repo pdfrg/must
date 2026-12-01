@@ -25,6 +25,7 @@ func TestApplyDefaultsNormalizesMultiLibrary(t *testing.T) {
 		{"auto", "auto"},
 		{"on", "on"},
 		{"off", "off"},
+		{"single", "single"},
 		{" On ", "on"},
 		{"bogus", "auto"},
 	}
@@ -44,6 +45,7 @@ func TestApplyDefaultsNormalizesLibraryIDs(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Subsonic.AlbumLibraryIDs = []int{1, 0, -1, 1, 2}
 	cfg.Subsonic.SinglesLibraryIDs = []int{2, 2, 0}
+	cfg.Subsonic.SingleLibraryIDs = []int{3, 3, 0}
 	cfg.applyDefaults()
 
 	if got, want := cfg.Subsonic.AlbumLibraryIDs, []int{1, 2}; !reflect.DeepEqual(got, want) {
@@ -51,5 +53,8 @@ func TestApplyDefaultsNormalizesLibraryIDs(t *testing.T) {
 	}
 	if got, want := cfg.Subsonic.SinglesLibraryIDs, []int{2}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("singles IDs = %v, want %v", got, want)
+	}
+	if got, want := cfg.Subsonic.SingleLibraryIDs, []int{3}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("single IDs = %v, want %v", got, want)
 	}
 }

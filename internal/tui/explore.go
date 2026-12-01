@@ -37,7 +37,7 @@ func (m *Model) exploreAlbumsCmd(source modals.ExploreSource, limit int, seq int
 			}
 		}
 		subsonicCount := 0
-		if m.subsonicClient != nil && (!m.separationActive || m.contentLibraryUsable(modals.ContentAlbums)) {
+		if m.subsonicClient != nil && m.contentLibraryUsable(modals.ContentAlbums) {
 			if c, err := subsonicAlbumCount(m.subsonicClient, m.libraryIDsForContent(modals.ContentAlbums)); err == nil {
 				subsonicCount = c
 			}
@@ -175,7 +175,7 @@ func (m *Model) fetchExploreAlbums(source modals.ExploreSource, n int) []modals.
 		return out
 
 	case modals.ExploreSubsonic:
-		if m.subsonicClient == nil || (m.separationActive && !m.contentLibraryUsable(modals.ContentAlbums)) {
+		if m.subsonicClient == nil || !m.contentLibraryUsable(modals.ContentAlbums) {
 			return nil
 		}
 		albums, err := m.subsonicClient.GetAlbumList2Filtered(

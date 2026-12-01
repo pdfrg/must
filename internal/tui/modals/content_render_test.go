@@ -118,9 +118,9 @@ func TestMultiLibrarySetupDefaultsAssignsLibraries(t *testing.T) {
 	m := NewMultiLibrarySetup(styles)
 	m.SetLibraries(
 		[]api.MusicFolder{{ID: 1, Name: "Music Library"}, {ID: 2, Name: "Singles and Playlists"}},
-		nil, nil,
+		nil, nil, nil,
 	)
-	albums, singles := m.selectedIDs()
+	albums, singles, _ := m.selectedIDs()
 	if len(albums) != 1 || albums[0] != 1 {
 		t.Fatalf("albums = %v, want [1]", albums)
 	}
@@ -138,5 +138,21 @@ func TestPlaylistColumnsUseRoughlyHalfWidthEach(t *testing.T) {
 	playlistWidth := first + second
 	if playlistWidth < 40 || third < 40 {
 		t.Fatalf("playlist widths = %d/%d, want roughly 50/50", playlistWidth, third)
+	}
+}
+
+func TestMultiLibrarySetupSingleLibrarySelection(t *testing.T) {
+	styles := searchTestStyles()
+	m := NewMultiLibrarySetup(styles)
+	m.SetLibraries(
+		[]api.MusicFolder{{ID: 1, Name: "Music Library"}, {ID: 2, Name: "Singles and Playlists"}},
+		nil, nil, []int{1},
+	)
+	albums, singles, single := m.selectedIDs()
+	if len(albums) != 0 || len(singles) != 0 {
+		t.Fatalf("unexpected split assignments: albums=%v singles=%v", albums, singles)
+	}
+	if len(single) != 1 || single[0] != 1 {
+		t.Fatalf("single = %v, want [1]", single)
 	}
 }

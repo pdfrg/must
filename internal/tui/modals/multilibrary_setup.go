@@ -16,6 +16,7 @@ type MultiLibrarySetupMsg struct {
 	Disable    bool
 	AlbumIDs   []int
 	SinglesIDs []int
+	SingleIDs  []int
 }
 
 type libraryAssignment int
@@ -24,6 +25,7 @@ const (
 	assignIgnore libraryAssignment = iota
 	assignAlbums
 	assignSingles
+	assignSingle
 )
 
 type multiLibraryRow struct {
@@ -50,18 +52,22 @@ func (m *MultiLibrarySetup) SetSize(width, height int) {
 	m.height = height
 }
 
-func (m *MultiLibrarySetup) SetLibraries(folders []api.MusicFolder, albumIDs, singlesIDs []int) {
+func (m *MultiLibrarySetup) SetLibraries(folders []api.MusicFolder, albumIDs, singlesIDs, singleIDs []int) {
 	m.rows = m.rows[:0]
 	albumSet := make(map[int]bool, len(albumIDs))
 	singleSet := make(map[int]bool, len(singlesIDs))
+	singleLibrarySet := make(map[int]bool, len(singleIDs))
 	for _, id := range albumIDs {
 		albumSet[id] = true
 	}
 	for _, id := range singlesIDs {
 		singleSet[id] = true
 	}
+	for _, id := range singleIDs {
+		singleLibrarySet[id] = true
+	}
 
-	explicit := len(albumIDs) > 0 || len(singlesIDs) > 0
+	explicit := len(albumIDs) > 0 || len(singlesIDs) > 0 || len(singleIDs) > 0
 	for _, f := range folders {
 		assignment := assignIgnore
 		if explicit {
@@ -69,6 +75,8 @@ func (m *MultiLibrarySetup) SetLibraries(folders []api.MusicFolder, albumIDs, si
 				assignment = assignAlbums
 			} else if singleSet[f.ID] {
 				assignment = assignSingles
+			} else if singleLibrarySet[f.ID] {
+				assignment = assignSingle
 			}
 		} else {
 			assignment = heuristicAssignment(f.Name)
@@ -159,13 +167,25 @@ func (m *MultiLibrarySetup) Update(msg tea.Msg) tea.Cmd {
 	case "p", "2":
 		m.assignCurrent(assignSingles)
 		return nil
+	case "s", "3":
+		m.assignCurrent(assignSingle)
+		return nil
 	case "i", "0":
 		m.assignCurrent(assignIgnore)
 		return nil
 	case "enter":
-		albumIDs, singlesIDs := m.selectedIDs()
+		albumIDs, singlesIDs, singleIDs := m.selectedIDs()
+		if len(singleIDs) > 0 {
+			if len(albumIDs) > 0 || len(singlesIDs) > 0 {
+				m.notice = "Choose either a Single library or an Albums / Playlists & Singles split."
+				return nil
+			}
+			return func() tea.Msg {
+				return MultiLibrarySetupMsg{SingleIDs: singleIDs}
+			}
+		}
 		if len(albumIDs) == 0 || len(singlesIDs) == 0 {
-			m.notice = "Assign at least one Albums library and one Playlists & Singles library."
+			m.notice = "Assign a Single library, or at least one Albums and one Playlists & Singles library."
 			return nil
 		}
 		return func() tea.Msg {
@@ -179,20 +199,34 @@ func (m *MultiLibrarySetup) assignCurrent(assignment libraryAssignment) {
 	if m.cursor < 0 || m.cursor >= len(m.rows) {
 		return
 	}
+	switch assignment {
+	case assignSingle:
+		for i := range m.rows {
+			m.rows[i].Assignment = assignIgnore
+		}
+	case assignAlbums, assignSingles:
+		for i := range m.rows {
+			if m.rows[i].Assignment == assignSingle {
+				m.rows[i].Assignment = assignIgnore
+			}
+		}
+	}
 	m.rows[m.cursor].Assignment = assignment
 	m.notice = ""
 }
 
-func (m MultiLibrarySetup) selectedIDs() (albumIDs, singlesIDs []int) {
+func (m MultiLibrarySetup) selectedIDs() (albumIDs, singlesIDs, singleIDs []int) {
 	for _, row := range m.rows {
 		switch row.Assignment {
 		case assignAlbums:
 			albumIDs = append(albumIDs, row.ID)
 		case assignSingles:
 			singlesIDs = append(singlesIDs, row.ID)
+		case assignSingle:
+			singleIDs = append(singleIDs, row.ID)
 		}
 	}
-	return albumIDs, singlesIDs
+	return albumIDs, singlesIDs, singleIDs
 }
 
 func (m MultiLibrarySetup) View() string {
@@ -207,7 +241,7 @@ func (m MultiLibrarySetup) View() string {
 	var b strings.Builder
 	b.WriteString(centerStyled(m.styles.AccentStyle.Render("NAVIDROME MULTI-LIBRARY"), contentWidth))
 	b.WriteString("\n\n")
-	b.WriteString(m.styles.MutedStyle.Render("Choose which libraries hold full albums and which hold playlists/singles."))
+	b.WriteString(m.styles.MutedStyle.Render("Choose a single library, or split libraries into albums and playlists/singles."))
 	b.WriteString("\n")
 	b.WriteString(m.styles.MutedStyle.Render("You can change this later in ~/.config/must/config.toml."))
 	b.WriteString("\n\n")
@@ -228,6 +262,8 @@ func (m MultiLibrarySetup) View() string {
 			assignment = "Albums"
 		case assignSingles:
 			assignment = "Playlists & Singles"
+		case assignSingle:
+			assignment = "Single library"
 		}
 		line := fmt.Sprintf("%d  %-34s  %s", row.ID, row.Name, assignment)
 		line = ansi.Truncate(line, contentWidth-4, "…")
@@ -250,6 +286,7 @@ func (m MultiLibrarySetup) View() string {
 	help := m.styles.AccentStyle.Render("↑/↓") + m.styles.MutedStyle.Render(" select  ") +
 		m.styles.AccentStyle.Render("a") + m.styles.MutedStyle.Render(" albums  ") +
 		m.styles.AccentStyle.Render("p") + m.styles.MutedStyle.Render(" playlists/singles  ") +
+		m.styles.AccentStyle.Render("s") + m.styles.MutedStyle.Render(" single  ") +
 		m.styles.AccentStyle.Render("i") + m.styles.MutedStyle.Render(" ignore")
 	b.WriteString(centerStyled(help, contentWidth))
 	b.WriteString("\n")

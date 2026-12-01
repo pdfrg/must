@@ -127,6 +127,7 @@ keeps the current UI for single-library, local-only, and opted-out setups.
 |---|---|
 | No Subsonic client | Current UI, unchanged |
 | `multi_library = "off"` | Current merged remote UI |
+| `multi_library = "single"` | Old UI, filtered to `single_library_ids` |
 | `auto`, fewer than two accessible libraries | Current UI; no separation |
 | `auto`, multiple libraries, but IDs missing/invalid | Current UI + visible hint/status |
 | `auto`, multiple libraries, IDs valid | Content tabs active |
@@ -188,6 +189,8 @@ multi_library = "auto"
 # Navidrome library IDs from getMusicFolders. Empty = legacy unfiltered behavior.
 album_library_ids = [1]
 singles_library_ids = [2]
+# Used only by multi_library = "single".
+single_library_ids = [1]
 ```
 
 Notes:
@@ -739,7 +742,8 @@ Resolved:
 
 1. Content switches use `alt+a` / `alt+p`.
 2. Library IDs are `int`, not strings.
-3. Add `multi_library = "auto" | "on" | "off"`, default `auto`.
+3. Add `multi_library = "auto" | "single" | "on" | "off"`, default `auto`.
+   `single` filters the old UI to `single_library_ids` without content tabs.
 4. Tabs are visible only when Navidrome exposes multiple libraries and the
    configured IDs are valid.
 5. Content tabs and the source bar share one line; narrow layouts shorten
