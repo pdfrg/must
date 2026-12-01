@@ -128,3 +128,15 @@ func TestMultiLibrarySetupDefaultsAssignsLibraries(t *testing.T) {
 		t.Fatalf("singles = %v, want [2]", singles)
 	}
 }
+
+func TestPlaylistColumnsUseRoughlyHalfWidthEach(t *testing.T) {
+	styles := searchTestStyles()
+	l := NewLibrary(styles, nil)
+	l.SetSize(90, 20)
+	l.browseMode = BrowsePlaylists
+	first, second, third := l.columnWidths()
+	playlistWidth := first + second
+	if playlistWidth < 40 || third < 40 {
+		t.Fatalf("playlist widths = %d/%d, want roughly 50/50", playlistWidth, third)
+	}
+}

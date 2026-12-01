@@ -1925,11 +1925,18 @@ func (l *Library) paneHeight() int {
 func (l Library) columnWidths() (int, int, int) {
 	available := l.width - 4
 	var first, second, third int
-	if l.browseMode == BrowseGenres {
+	switch l.browseMode {
+	case BrowseGenres:
 		first = available * 25 / 100
 		second = available * 45 / 100
 		third = available - first - second
-	} else {
+	case BrowsePlaylists:
+		// Playlist view uses two columns. Split them roughly 50/50 so
+		// Artist - Title rows have room in the track column.
+		first = available * 25 / 100
+		second = available * 25 / 100
+		third = available - first - second
+	default:
 		first = available / 3
 		second = available / 3
 		third = available / 3
