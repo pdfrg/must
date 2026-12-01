@@ -774,10 +774,12 @@ Remaining:
 Use this wording in release notes / commit notes when this lands:
 
 > Navidrome users: upgrading to **Navidrome 0.65 or newer is recommended** if you
-> want to use must's multi-library separation features. Navidrome 0.65 fixes
-> library-scoped `search3` artist results and artist counts. Configure
-> `[subsonic].album_library_ids` and `singles_library_ids` after running
-> `must ctl library` to discover your library IDs.
+> want to use must's multi-library features. Navidrome 0.65 fixes library-scoped
+> `search3` artist results and artist counts. Must now detects multiple Navidrome
+> libraries and offers a one-time setup dialog for an Albums / Playlists &
+> Singles split or a single-library setup. You can also configure
+> `[subsonic].album_library_ids`, `singles_library_ids`, or
+> `single_library_ids` manually after running `must ctl library`.
 
 ## 14. Non-goals
 
