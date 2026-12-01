@@ -23,9 +23,11 @@ import (
 // FavoritesOnly reports whether the favorites-only lens is active.
 func (l *Library) FavoritesOnly() bool { return l.favoritesOnly }
 
-// ToggleFavorites flips the favorites-only lens. Genres/playlists browse
-// modes have no favorites data path, so enabling forces BrowseArtists.
+// ToggleFavorites flips the favorites-only lens. In the Albums content it
+// uses the artist/album hierarchy; in the Playlists & Singles content it uses
+// a two-pane artist -> tracks view instead of inventing one-track albums.
 func (l *Library) ToggleFavorites() {
+	playlistsContent := l.separationActive && l.Content() == ContentPlaylists
 	l.favoritesOnly = !l.favoritesOnly
 	l.filterText = ""
 	l.filtering = false
@@ -39,7 +41,11 @@ func (l *Library) ToggleFavorites() {
 	l.trackCursor = 0
 	l.trackScrollOffset = 0
 	if l.favoritesOnly {
-		l.browseMode = BrowseArtists
+		if playlistsContent {
+			l.browseMode = BrowsePlaylists
+		} else {
+			l.browseMode = BrowseArtists
+		}
 		l.filteredArtists = nil
 		l.loadFavoriteLocal()
 		l.maybeRequestStarred()
@@ -201,6 +207,16 @@ func (l *Library) rebuildFavorites() {
 	l.albumScrollOffset = 0
 	l.trackCursor = 0
 	l.trackScrollOffset = 0
+	if l.favoritesPlaylistLayout() {
+		l.albums = nil
+		l.allAlbums = nil
+		l.filteredAlbums = nil
+		l.albumTracks = nil
+		if len(l.artists) > 0 {
+			l.loadFavoriteArtistTracks()
+		}
+		return
+	}
 	if len(l.artists) > 0 {
 		l.loadFavoriteAlbums()
 	} else {
@@ -208,6 +224,53 @@ func (l *Library) rebuildFavorites() {
 		l.allAlbums = nil
 		l.albumTracks = nil
 	}
+}
+
+// favoritesPlaylistLayout reports whether favorites should be shown through
+// the Playlists & Singles content's two-pane artist/track layout.
+func (l *Library) favoritesPlaylistLayout() bool {
+	return l.favoritesOnly && l.separationActive && l.Content() == ContentPlaylists
+}
+
+// loadFavoriteArtistTracks fills the track pane with the selected favorite
+// artist's tracks. There is deliberately no album grouping: in the singles
+// library a "one-track album" is not a meaningful navigation level.
+func (l *Library) loadFavoriteArtistTracks() {
+	if len(l.artists) == 0 || l.artistCursor >= len(l.artists) {
+		l.albumTracks = nil
+		l.trackCursor = 0
+		l.trackScrollOffset = 0
+		return
+	}
+	entry := l.artists[l.artistCursor]
+	var pool []models.Track
+	if entry.IsSubsonic {
+		_, pool = l.favSources()
+	} else {
+		pool, _ = l.favSources()
+	}
+	var tracks []models.Track
+	for _, t := range pool {
+		if strings.EqualFold(favArtistName(t), entry.Name) {
+			tracks = append(tracks, t)
+		}
+	}
+	sort.Slice(tracks, func(i, j int) bool {
+		a, b := tracks[i], tracks[j]
+		if !strings.EqualFold(a.Album, b.Album) {
+			return strings.ToLower(a.Album) < strings.ToLower(b.Album)
+		}
+		if a.DiscNum != b.DiscNum {
+			return a.DiscNum < b.DiscNum
+		}
+		if a.TrackNum != b.TrackNum {
+			return a.TrackNum < b.TrackNum
+		}
+		return strings.ToLower(a.Title) < strings.ToLower(b.Title)
+	})
+	l.albumTracks = tracks
+	l.trackCursor = 0
+	l.trackScrollOffset = 0
 }
 
 // loadFavoriteAlbums fills the album pane from the favorites caches for the

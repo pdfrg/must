@@ -620,11 +620,28 @@ func subsonicMusicFoldersCmd(client *api.SubsonicClient) tea.Cmd {
 	}
 }
 
-func subsonicAlbumIndexCmd(client *api.SubsonicClient, libraryIDs []int) tea.Cmd {
+func subsonicAlbumIndexCmd(client *api.SubsonicClient, libraryIDs []int, seq int) tea.Cmd {
 	return func() tea.Msg {
+		// Snapshot the scan state *before* building the index so a scan that
+		// starts or finishes mid-pagination is detected by the next poll and
+		// causes a rebuild instead of being silently baked in.
+		scan, _ := client.GetScanStatus()
 		ids, err := fetchAlbumIndex(client, libraryIDs)
-		return subsonicAlbumIndexMsg{ids: ids, err: err}
+		return subsonicAlbumIndexMsg{ids: ids, scan: scan, seq: seq, err: err}
 	}
+}
+
+func subsonicScanStatusCmd(client *api.SubsonicClient) tea.Cmd {
+	return func() tea.Msg {
+		status, err := client.GetScanStatus()
+		return subsonicScanStatusMsg{status: status, err: err}
+	}
+}
+
+func subsonicScanStatusPollCmd(delay time.Duration) tea.Cmd {
+	return tea.Tick(delay, func(time.Time) tea.Msg {
+		return subsonicScanStatusPollMsg{}
+	})
 }
 
 func fetchAlbumIndex(client *api.SubsonicClient, libraryIDs []int) (map[string]struct{}, error) {

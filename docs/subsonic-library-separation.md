@@ -330,8 +330,10 @@ Recommended mitigation, in priority order:
    `getArtist`, keep only albums whose ID is in that set.
    - Exact, works for one-track albums, EPs, and multi-track singles.
    - Cost is bounded and paid once per refresh, not per artist.
-   - Invalidate on manual rescan and on the existing library refresh path.
-   - Use a short TTL (recommended 10 minutes) because 0.65 per-library
+   - Invalidate on manual rescan (`R` / `ctl rescan`), on multi-library
+     config changes, and when `getScanStatus` reports a completed scan or a
+     changed `lastScan` while the library or search modal is open.
+   - Use a short TTL (10 minutes) as a backstop because 0.65 per-library
      Persistent ID changes can trigger a full rescan and regroup albums.
 2. If the index cannot be built, show an explicit “album library index
    unavailable” status and do not pretend the unfiltered list is separated.
@@ -531,9 +533,9 @@ and unchanged.
 When Subsonic favorites are fetched:
 
 - Albums content: `GetStarred2Filtered(album_library_ids)`.
-- Playlists & Singles content: `GetStarred2Filtered(singles_library_ids)` if a
-  favorites view is enabled there, or keep local favorites only. Do not mix
-  both libraries silently.
+- Playlists & Singles content: `GetStarred2Filtered(singles_library_ids)` and
+  render favorites as a two-pane artist → track view, grouped by artist with
+  no synthetic album level. Do not mix both libraries silently.
 
 `GetStarred2` in must currently decodes only songs. Phase 1 favorites filtering
 therefore remains track-only unless the response type is expanded.
@@ -725,9 +727,15 @@ Update:
 
 - Favorites filtering per content.
 - Random album filtering per content.
-- Album-ID index refresh via TTL plus rescan/scan-status detection.
+- ~~Album-ID index refresh via TTL plus rescan/scan-status detection.~~
+  Implemented: the index is invalidated on explicit rescan (`R` / `ctl
+  rescan`), on multi-library config changes, and when `getScanStatus`
+  reports a completed scan or a changed `lastScan` while a library/search
+  modal is open.
 - Better status/error messages for missing library IDs.
-- Consider grouping favorite tracks by content in the Playlists view.
+- ~~Consider grouping favorite tracks by content in the Playlists view.~~
+  Implemented: favorites use a two-pane artist → track layout in the
+  Playlists & Singles content, with no synthetic album level.
 
 ### Phase 2 — optional
 
@@ -766,8 +774,8 @@ Remaining:
    album/song request time.
 4. Whether IPC `subsonic:` should remain merged forever or gain content-aware
    prefixes later. Recommendation: preserve current behavior in phase 1.
-5. Whether to add `getScanStatus` in phase 1.5 to invalidate the album-ID index
-   automatically after scans.
+5. ~~Whether to add `getScanStatus` in phase 1.5 to invalidate the album-ID index
+   automatically after scans.~~ Resolved: implemented in phase 1.5.
 
 ## 13. Release note
 

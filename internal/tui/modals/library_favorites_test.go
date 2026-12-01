@@ -123,3 +123,81 @@ func TestStaleNormalResponsesIgnoredInFavorites(t *testing.T) {
 		t.Fatalf("stale artists not cached: %+v", l.subsonicArtistEntries)
 	}
 }
+
+func TestFavoritesInPlaylistsContentGroupByArtistWithoutAlbumLayer(t *testing.T) {
+	l := NewLibrary(favTestStyles(), nil)
+	l.SetSize(100, 20)
+	l.separationActive = true
+	l.content = ContentPlaylists
+	l.browseMode = BrowsePlaylists
+	l.source = SearchBoth
+	l.favoritesOnly = true
+	l.favSubTracks = []models.Track{
+		{Source: models.SourceSubsonic, RemoteID: "s1", Title: "Single One", Artist: "Artist B", Album: "One", TrackNum: 1, Starred: true},
+		{Source: models.SourceSubsonic, RemoteID: "s2", Title: "Single Two", Artist: "Artist A", Album: "Two", TrackNum: 1, Starred: true},
+		{Source: models.SourceSubsonic, RemoteID: "s3", Title: "Single Three", Artist: "Artist A", Album: "Three", TrackNum: 1, Starred: true},
+	}
+
+	l.rebuildFavorites()
+
+	if !l.favoritesPlaylistLayout() {
+		t.Fatal("favorites playlist layout not active")
+	}
+	if len(l.artists) != 2 || l.artists[0].Name != "Artist A" || l.artists[1].Name != "Artist B" {
+		t.Fatalf("artists = %+v, want [Artist A Artist B]", l.artists)
+	}
+	if len(l.albums) != 0 || len(l.allAlbums) != 0 {
+		t.Fatalf("favorites playlist layout invented albums: %+v", l.albums)
+	}
+	if len(l.albumTracks) != 2 {
+		t.Fatalf("selected artist tracks = %d, want 2", len(l.albumTracks))
+	}
+	for _, tr := range l.albumTracks {
+		if tr.Artist != "Artist A" {
+			t.Fatalf("track from another artist leaked in: %+v", tr)
+		}
+	}
+
+	plain := ansi.Strip(l.View())
+	if !strings.Contains(plain, "Artist A") || !strings.Contains(plain, "Single Three") {
+		t.Fatalf("flat favorites view missing artist/track: %q", plain)
+	}
+	if !strings.Contains(plain, "[⭐ favorites]") {
+		t.Fatalf("favorites header missing: %q", plain)
+	}
+
+	l.artistCursor = 1
+	l.loadFavoriteArtistTracks()
+	if len(l.albumTracks) != 1 || l.albumTracks[0].Title != "Single One" {
+		t.Fatalf("artist B tracks = %+v", l.albumTracks)
+	}
+}
+
+func TestToggleFavoritesKeepsPlaylistsLayout(t *testing.T) {
+	l := NewLibrary(favTestStyles(), nil)
+	l.SetSize(100, 20)
+	l.separationActive = true
+	l.content = ContentPlaylists
+	l.browseMode = BrowsePlaylists
+	l.source = SearchSubsonic
+	l.favSubTracks = []models.Track{
+		{Source: models.SourceSubsonic, RemoteID: "s1", Title: "Fav", Artist: "Artist", Album: "Single", Starred: true},
+	}
+
+	l.ToggleFavorites()
+
+	if l.browseMode != BrowsePlaylists {
+		t.Fatalf("browseMode = %v, want BrowsePlaylists", l.browseMode)
+	}
+	if !l.favoritesPlaylistLayout() {
+		t.Fatal("favorites stayed in album layout")
+	}
+	if len(l.albumTracks) != 1 || l.albumTracks[0].Title != "Fav" {
+		t.Fatalf("favorite tracks = %+v", l.albumTracks)
+	}
+
+	l.ToggleFavorites()
+	if l.favoritesOnly || l.browseMode != BrowsePlaylists {
+		t.Fatalf("leaving favorites did not restore playlists: %+v", l)
+	}
+}

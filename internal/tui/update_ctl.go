@@ -516,6 +516,7 @@ func (m Model) ctlSave(args []string) ctl.CtlResult {
 }
 
 func (m Model) ctlRescan() (Model, ctl.CtlResult, tea.Cmd) {
+	m.invalidateAlbumIndex()
 	return m, ctl.CtlResult{OK: true, Data: "Rescan started"}, scanLibraryCmd(m.cfg)
 }
 

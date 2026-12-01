@@ -202,6 +202,29 @@ func (c *SubsonicClient) GetMusicFolders() ([]MusicFolder, error) {
 	return resp.SubsonicResponse.MusicFolders.Folder, nil
 }
 
+// ScanStatus is the subset of Navidrome's getScanStatus response used to
+// detect when a library rescan can have changed album IDs.
+type ScanStatus struct {
+	Scanning bool   `json:"scanning"`
+	Count    int64  `json:"count"`
+	LastScan string `json:"lastScan,omitempty"`
+}
+
+func (c *SubsonicClient) GetScanStatus() (*ScanStatus, error) {
+	var resp struct {
+		SubsonicResponse struct {
+			ScanStatus *ScanStatus `json:"scanStatus"`
+		} `json:"subsonic-response"`
+	}
+	if err := c.getJSON("getScanStatus", nil, &resp); err != nil {
+		return nil, err
+	}
+	if resp.SubsonicResponse.ScanStatus == nil {
+		return nil, fmt.Errorf("subsonic: no scan status in response")
+	}
+	return resp.SubsonicResponse.ScanStatus, nil
+}
+
 func (c *SubsonicClient) GetArtists() (*ArtistsID3, error) {
 	return c.GetArtistsFiltered(nil)
 }

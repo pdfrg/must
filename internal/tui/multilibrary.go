@@ -9,7 +9,25 @@ import (
 	"github.com/pdfrg/must/internal/tui/modals"
 )
 
-const albumLibraryIndexTTL = 10 * time.Minute
+const (
+	albumLibraryIndexTTL            = 10 * time.Minute
+	navidromeScanPollInterval       = 60 * time.Second
+	navidromeScanActivePollInterval = 5 * time.Second
+)
+
+func (m *Model) invalidateAlbumIndex() {
+	m.albumIndexSeq++
+	m.albumIndex = nil
+	m.albumIndexLoaded = false
+	m.albumIndexLoading = false
+	m.albumIndexErr = nil
+	m.albumIndexAt = time.Time{}
+	m.albumIndexScan = ""
+	m.deferredArtistID = ""
+	if m.libraryModal != nil {
+		m.libraryModal.InvalidateSubsonicAlbumCache()
+	}
+}
 
 func (m Model) multiLibraryMode() string {
 	mode := strings.ToLower(strings.TrimSpace(m.cfg.Subsonic.MultiLibrary))
@@ -151,7 +169,8 @@ func (m *Model) startAlbumIndexIfNeeded() tea.Cmd {
 		return nil
 	}
 	m.albumIndexLoading = true
-	return subsonicAlbumIndexCmd(m.subsonicClient, m.albumIndexLibraryIDs())
+	m.albumIndexSeq++
+	return subsonicAlbumIndexCmd(m.subsonicClient, m.albumIndexLibraryIDs(), m.albumIndexSeq)
 }
 
 func (m Model) libraryName(id int) string {
@@ -266,7 +285,73 @@ func (m Model) handleMusicFoldersMsg(msg subsonicMusicFoldersMsg) (tea.Model, te
 	return m, tea.Batch(cmds...)
 }
 
+func (m Model) scanStatusPollingNeeded() bool {
+	if m.subsonicClient == nil || !m.albumContentFiltered() {
+		return false
+	}
+	return m.activeModal == ModalLibrary || m.activeModal == ModalSearch
+}
+
+// startScanStatusPolling watches Navidrome's scan state while a library-aware
+// modal is open. A finished scan can regroup albums and change album IDs, so
+// the cached album-ID index has to be rebuilt when one completes.
+func (m *Model) startScanStatusPolling() tea.Cmd {
+	if !m.scanStatusPollingNeeded() || m.scanPolling {
+		return nil
+	}
+	m.scanPolling = true
+	return subsonicScanStatusCmd(m.subsonicClient)
+}
+
+func (m Model) handleScanStatusPollMsg() (tea.Model, tea.Cmd) {
+	if !m.scanStatusPollingNeeded() {
+		m.scanPolling = false
+		return m, nil
+	}
+	return m, subsonicScanStatusCmd(m.subsonicClient)
+}
+
+func (m Model) handleScanStatusMsg(msg subsonicScanStatusMsg) (tea.Model, tea.Cmd) {
+	if !m.scanStatusPollingNeeded() {
+		m.scanPolling = false
+		return m, nil
+	}
+	if msg.err != nil || msg.status == nil {
+		// Servers without getScanStatus (or a transient failure) simply fall
+		// back to TTL/manual invalidation. The next modal open retries once.
+		m.scanPolling = false
+		return m, nil
+	}
+
+	invalidated := m.navidromeScanning && !msg.status.Scanning
+	if msg.status.LastScan != "" && m.albumIndexScan != "" && msg.status.LastScan != m.albumIndexScan {
+		invalidated = true
+	}
+	m.navidromeScanning = msg.status.Scanning
+
+	var cmds []tea.Cmd
+	if invalidated {
+		m.invalidateAlbumIndex()
+		if cmd := m.startAlbumIndexIfNeeded(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+		cmds = append(cmds, setStatus(&m, "Navidrome scan finished; refreshing album index", false))
+	}
+
+	delay := navidromeScanPollInterval
+	if m.navidromeScanning {
+		delay = navidromeScanActivePollInterval
+	}
+	cmds = append(cmds, subsonicScanStatusPollCmd(delay))
+	return m, tea.Batch(cmds...)
+}
+
 func (m Model) handleAlbumIndexMsg(msg subsonicAlbumIndexMsg) (tea.Model, tea.Cmd) {
+	if msg.seq != m.albumIndexSeq {
+		// A rescan/config change invalidated this request while it was in
+		// flight; never let the stale result win.
+		return m, nil
+	}
 	m.albumIndexLoading = false
 	if msg.err != nil {
 		m.albumIndexErr = msg.err
@@ -280,13 +365,22 @@ func (m Model) handleAlbumIndexMsg(msg subsonicAlbumIndexMsg) (tea.Model, tea.Cm
 	m.albumIndexLoaded = true
 	m.albumIndexErr = nil
 	m.albumIndexAt = time.Now()
+	if msg.scan != nil {
+		m.albumIndexScan = msg.scan.LastScan
+		m.navidromeScanning = msg.scan.Scanning
+	}
 
+	var cmds []tea.Cmd
+	if cmd := m.startScanStatusPolling(); cmd != nil {
+		cmds = append(cmds, cmd)
+	}
 	if m.deferredArtistID == "" || m.subsonicClient == nil {
-		return m, nil
+		return m, tea.Batch(cmds...)
 	}
 	artistID := m.deferredArtistID
 	m.deferredArtistID = ""
-	return m, subsonicArtistAlbumsCmd(m.subsonicClient, artistID, m.albumIndex)
+	cmds = append(cmds, subsonicArtistAlbumsCmd(m.subsonicClient, artistID, m.albumIndex))
+	return m, tea.Batch(cmds...)
 }
 
 func (m Model) albumIndexForContent(content modals.ContentKind) map[string]struct{} {
@@ -309,6 +403,7 @@ func (m Model) handleMultiLibrarySetupMsg(msg modals.MultiLibrarySetupMsg) (tea.
 			m.refreshSeparation()
 			return m, setStatus(&m, "Could not save multi-library setting: "+err.Error(), true)
 		}
+		m.invalidateAlbumIndex()
 		m.refreshSeparation()
 		return m, setStatus(&m, "Navidrome multi-library prompts disabled", false)
 	}
@@ -339,6 +434,9 @@ func (m Model) handleMultiLibrarySetupMsg(msg modals.MultiLibrarySetupMsg) (tea.
 		m.cfg.Subsonic.SingleLibraryIDs = nil
 	}
 	saveErr := m.cfg.Save()
+	// The configured libraries may have changed, so any cached album-ID
+	// index now belongs to the old selection and must be rebuilt.
+	m.invalidateAlbumIndex()
 	m.refreshSeparation()
 
 	var cmds []tea.Cmd

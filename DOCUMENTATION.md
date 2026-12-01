@@ -377,13 +377,16 @@ other clients (Feishin, etc.). Local-library favorites are stored in a
 `favorites(path)` table in the SQLite library DB. Tracks under
 `temp_dirs` and stream URLs cannot be favorited.
 
-Press `ctrl+f` in the library browser (`l`) for a favorites-only view:
-the same artist/album/track panes, filtered to starred tracks. `ctrl+t`
-still switches Local/Both/Subsonic sources inside the view, and text
-filter (`/`) composes with it. Press `F` on any library track to
-star/unstar it; an `F`-unstarred track stays visible (starless) until the
-view rebuilds, so `F` again undoes a slip. `g` (genres/playlists) and
-leaving the view rebuild from server/DB truth.
+Press `ctrl+f` in the library browser (`l`) for a favorites-only view.
+In the Albums content it keeps the artist/album/track panes filtered to
+starred tracks. In the Playlists & Singles content it switches to a
+two-pane artist → track view instead, so favorite singles are grouped
+without inventing one-track albums. `ctrl+t` still switches
+Local/Both/Subsonic sources inside the view, and text filter (`/`)
+composes with it. Press `F` on any library track to star/unstar it; an
+`F`-unstarred track stays visible (starless) until the view rebuilds, so
+`F` again undoes a slip. `g` (genres/playlists) and leaving the view
+rebuild from server/DB truth.
 
 ### Search Architecture
 

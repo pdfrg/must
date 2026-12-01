@@ -358,6 +358,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case subsonicAlbumIndexMsg:
 		return m.handleAlbumIndexMsg(msg)
 
+	case subsonicScanStatusMsg:
+		return m.handleScanStatusMsg(msg)
+
+	case subsonicScanStatusPollMsg:
+		return m.handleScanStatusPollMsg()
+
 	case modals.LibraryPlaylistSearchDebounceMsg:
 		if m.activeModal == ModalLibrary && m.libraryModal != nil && m.libraryModal.FilterText() == msg.Query {
 			if m.subsonicClient != nil && m.contentLibraryUsable(modals.ContentPlaylists) {
@@ -1454,7 +1460,11 @@ func (m Model) openSearch() (tea.Model, tea.Cmd) {
 		m.searchModal.SetDB(m.libraryDB)
 	}
 	cmd := m.searchModal.Focus()
-	return m, tea.Batch(clearKittyImagesCmdIf(m.imageProtocol), cmd)
+	cmds := []tea.Cmd{clearKittyImagesCmdIf(m.imageProtocol), cmd}
+	if pollCmd := m.startScanStatusPolling(); pollCmd != nil {
+		cmds = append(cmds, pollCmd)
+	}
+	return m, tea.Batch(cmds...)
 }
 
 func (m Model) openLibrary() (tea.Model, tea.Cmd) {
@@ -1478,6 +1488,9 @@ func (m Model) openLibrary() (tea.Model, tea.Cmd) {
 
 	var cmds []tea.Cmd
 	cmds = append(cmds, clearKittyImagesCmdIf(m.imageProtocol))
+	if pollCmd := m.startScanStatusPolling(); pollCmd != nil {
+		cmds = append(cmds, pollCmd)
+	}
 
 	// If Subsonic is configured, fetch artists and genres for Subsonic tabs.
 	if m.subsonicClient != nil {
@@ -2038,6 +2051,7 @@ func (m Model) clearPlaylist() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) rescanLibrary() (tea.Model, tea.Cmd) {
+	m.invalidateAlbumIndex()
 	if m.libraryDB != nil {
 		_ = m.libraryDB.Close()
 		m.libraryDB = nil

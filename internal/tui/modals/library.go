@@ -190,7 +190,7 @@ func (l *Library) SetSubsonicBadge(badge string) { l.subsonicBadge = badge }
 func (l *Library) FilterText() string { return l.filterText }
 
 func (l *Library) playlistTrackSearchEnabled() bool {
-	return l.separationActive && l.browseMode == BrowsePlaylists && l.source != SearchLocal
+	return l.separationActive && !l.favoritesOnly && l.browseMode == BrowsePlaylists && l.source != SearchLocal
 }
 
 func (l *Library) playlistTrackSearchCmd() tea.Cmd {
@@ -257,6 +257,9 @@ func (l *Library) SetSeparation(active bool) {
 		if l.browseMode == BrowsePlaylists {
 			l.browseMode = BrowseArtists
 			l.applySourceFilter()
+		}
+		if l.favoritesOnly {
+			l.rebuildFavorites()
 		}
 		return
 	}
@@ -474,6 +477,12 @@ func (l *Library) SetSubsonicArtists(artists []api.ArtistID3) {
 			l.LoadAlbumsForArtist()
 		}
 	}
+}
+
+// InvalidateSubsonicAlbumCache drops cached getArtist results so a rebuilt
+// album-ID index is applied to fresh album lists instead of stale ones.
+func (l *Library) InvalidateSubsonicAlbumCache() {
+	clear(l.subsonicAlbumsByArtist)
 }
 
 func (l *Library) SetSubsonicAlbums(artistID string, albums []api.AlbumID3) {
@@ -1023,6 +1032,21 @@ func (l *Library) selectMouseRow(pane FocusPane, row int) tea.Cmd {
 				return l.handleEnter()
 			}
 		case BrowsePlaylists:
+			if l.favoritesPlaylistLayout() {
+				idx := l.artistScrollOffset + row
+				if idx >= len(l.artists) {
+					return nil
+				}
+				if l.artistCursor != idx {
+					l.artistCursor = idx
+					l.loadFavoriteArtistTracks()
+					return nil
+				}
+				if wasActive {
+					return l.handleEnter()
+				}
+				break
+			}
 			idx := l.playlistScrollOffset + row
 			if idx >= len(l.playlists) {
 				return nil
@@ -1248,6 +1272,10 @@ func (l *Library) clearFilter() {
 	l.filterText = ""
 	l.baseTracks = nil
 	l.clearPlaylistSearchResults()
+	if l.favoritesPlaylistLayout() {
+		l.resetFavoritesPlaylistFilter()
+		return
+	}
 	switch l.browseMode {
 	case BrowseGenres:
 		l.applyGenreSourceFilter()
@@ -1269,6 +1297,28 @@ func (l *Library) clearFilter() {
 func (l *Library) applyFilter() {
 	if l.filterText == "" {
 		l.resetFilteredLists()
+		return
+	}
+
+	if l.favoritesPlaylistLayout() {
+		if l.focusPane == FocusTracks {
+			l.filterTrackList()
+			return
+		}
+		l.filteredArtists = filterArtistDisplays(l.allArtists, l.filterText)
+		l.artists = l.filteredArtists
+		if l.artistCursor >= len(l.artists) {
+			l.artistCursor = 0
+			l.artistScrollOffset = 0
+		}
+		if len(l.artists) > 0 {
+			l.loadFavoriteArtistTracks()
+		} else {
+			l.albumTracks = nil
+			l.trackCursor = 0
+			l.trackScrollOffset = 0
+		}
+		l.baseTracks = append([]models.Track(nil), l.albumTracks...)
 		return
 	}
 
@@ -1356,6 +1406,10 @@ func (l *Library) applyFilter() {
 }
 
 func (l *Library) resetFilteredLists() {
+	if l.favoritesPlaylistLayout() {
+		l.resetFavoritesPlaylistFilter()
+		return
+	}
 	switch l.browseMode {
 	case BrowseGenres:
 		l.applyGenreSourceFilter()
@@ -1366,6 +1420,23 @@ func (l *Library) resetFilteredLists() {
 	}
 	l.albums = l.allAlbums
 	l.filteredAlbums = nil
+	l.baseTracks = append([]models.Track(nil), l.albumTracks...)
+}
+
+func (l *Library) resetFavoritesPlaylistFilter() {
+	l.artists = l.allArtists
+	l.filteredArtists = nil
+	if l.artistCursor >= len(l.artists) {
+		l.artistCursor = 0
+		l.artistScrollOffset = 0
+	}
+	if len(l.artists) > 0 {
+		l.loadFavoriteArtistTracks()
+	} else {
+		l.albumTracks = nil
+		l.trackCursor = 0
+		l.trackScrollOffset = 0
+	}
 	l.baseTracks = append([]models.Track(nil), l.albumTracks...)
 }
 
@@ -1470,7 +1541,16 @@ func (l *Library) handleEnter() tea.Cmd {
 				l.focusPane = FocusAlbums
 			}
 		} else if l.browseMode == BrowsePlaylists {
-			if len(l.playlists) > 0 && l.playlistCursor < len(l.playlists) && len(l.albumTracks) > 0 {
+			if l.favoritesPlaylistLayout() {
+				if len(l.artists) > 0 && l.artistCursor < len(l.artists) && len(l.albumTracks) > 0 {
+					return func() tea.Msg {
+						return LibraryModalMsg{
+							PlayTracks: l.albumTracks,
+							PlayIndex:  0,
+						}
+					}
+				}
+			} else if len(l.playlists) > 0 && l.playlistCursor < len(l.playlists) && len(l.albumTracks) > 0 {
 				return func() tea.Msg {
 					return LibraryModalMsg{
 						PlayTracks: l.albumTracks,
@@ -1539,7 +1619,11 @@ func (l *Library) handleEnqueue() tea.Cmd {
 				}
 			}
 		} else if l.browseMode == BrowsePlaylists {
-			if len(l.playlists) > 0 && l.playlistCursor < len(l.playlists) {
+			if l.favoritesPlaylistLayout() {
+				if len(l.artists) > 0 && l.artistCursor < len(l.artists) {
+					tracks = l.albumTracks
+				}
+			} else if len(l.playlists) > 0 && l.playlistCursor < len(l.playlists) {
 				tracks = l.albumTracks
 			}
 		} else if len(l.artists) > 0 && l.artistCursor < len(l.artists) {
@@ -1580,6 +1664,14 @@ func (l *Library) moveDown() {
 				l.loadAlbumsForGenre()
 			}
 		case BrowsePlaylists:
+			if l.favoritesPlaylistLayout() {
+				if len(l.artists) > 0 && l.artistCursor < len(l.artists)-1 {
+					l.artistCursor++
+					ensureVisible(&l.artistCursor, &l.artistScrollOffset, len(l.artists), l.paneHeight())
+					l.loadFavoriteArtistTracks()
+				}
+				break
+			}
 			if len(l.playlists) > 0 && l.playlistCursor < len(l.playlists)-1 {
 				l.playlistCursor++
 				ensureVisible(&l.playlistCursor, &l.playlistScrollOffset, len(l.playlists), l.paneHeight())
@@ -1617,6 +1709,14 @@ func (l *Library) moveUp() {
 				l.loadAlbumsForGenre()
 			}
 		case BrowsePlaylists:
+			if l.favoritesPlaylistLayout() {
+				if l.artistCursor > 0 {
+					l.artistCursor--
+					ensureVisible(&l.artistCursor, &l.artistScrollOffset, len(l.artists), l.paneHeight())
+					l.loadFavoriteArtistTracks()
+				}
+				break
+			}
 			if l.playlistCursor > 0 {
 				l.playlistCursor--
 				ensureVisible(&l.playlistCursor, &l.playlistScrollOffset, len(l.playlists), l.paneHeight())
@@ -1655,6 +1755,14 @@ func (l *Library) pageDown() {
 				l.loadAlbumsForGenre()
 			}
 		case BrowsePlaylists:
+			if l.favoritesPlaylistLayout() {
+				if len(l.artists) > 0 {
+					l.artistCursor = min(l.artistCursor+ps, len(l.artists)-1)
+					ensureVisible(&l.artistCursor, &l.artistScrollOffset, len(l.artists), l.paneHeight())
+					l.loadFavoriteArtistTracks()
+				}
+				break
+			}
 			if len(l.playlists) > 0 {
 				l.playlistCursor = min(l.playlistCursor+ps, len(l.playlists)-1)
 				ensureVisible(&l.playlistCursor, &l.playlistScrollOffset, len(l.playlists), l.paneHeight())
@@ -1691,6 +1799,12 @@ func (l *Library) pageUp() {
 			ensureVisible(&l.genreCursor, &l.genreScrollOffset, len(l.genres), l.paneHeight())
 			l.loadAlbumsForGenre()
 		case BrowsePlaylists:
+			if l.favoritesPlaylistLayout() {
+				l.artistCursor = max(l.artistCursor-ps, 0)
+				ensureVisible(&l.artistCursor, &l.artistScrollOffset, len(l.artists), l.paneHeight())
+				l.loadFavoriteArtistTracks()
+				break
+			}
 			l.playlistCursor = max(l.playlistCursor-ps, 0)
 			ensureVisible(&l.playlistCursor, &l.playlistScrollOffset, len(l.playlists), l.paneHeight())
 			l.loadPlaylistTracks()
@@ -1718,6 +1832,12 @@ func (l *Library) jumpHome() {
 			l.genreScrollOffset = 0
 			l.loadAlbumsForGenre()
 		case BrowsePlaylists:
+			if l.favoritesPlaylistLayout() {
+				l.artistCursor = 0
+				l.artistScrollOffset = 0
+				l.loadFavoriteArtistTracks()
+				break
+			}
 			l.playlistCursor = 0
 			l.playlistScrollOffset = 0
 			l.loadPlaylistTracks()
@@ -1747,6 +1867,14 @@ func (l *Library) jumpEnd() {
 				l.loadAlbumsForGenre()
 			}
 		case BrowsePlaylists:
+			if l.favoritesPlaylistLayout() {
+				if len(l.artists) > 0 {
+					l.artistCursor = len(l.artists) - 1
+					ensureVisible(&l.artistCursor, &l.artistScrollOffset, len(l.artists), l.paneHeight())
+					l.loadFavoriteArtistTracks()
+				}
+				break
+			}
 			if len(l.playlists) > 0 {
 				l.playlistCursor = len(l.playlists) - 1
 				ensureVisible(&l.playlistCursor, &l.playlistScrollOffset, len(l.playlists), l.paneHeight())
@@ -1993,6 +2121,9 @@ func (l Library) View() string {
 		height = 3
 	}
 
+	if l.favoritesPlaylistLayout() {
+		return l.renderFavoritesPlaylistView(col1Width+col2Width, col3Width, height)
+	}
 	if l.browseMode == BrowsePlaylists {
 		return l.renderPlaylistView(col1Width+col2Width, col3Width, height)
 	}
@@ -2163,7 +2294,9 @@ func (l Library) renderHelpLine() string {
 		}
 	}
 	focusName := "artists"
-	if l.browseMode == BrowseGenres {
+	if l.favoritesPlaylistLayout() {
+		focusName = "artists"
+	} else if l.browseMode == BrowseGenres {
 		focusName = "genres"
 	} else if l.browseMode == BrowsePlaylists {
 		focusName = "playlists"
@@ -2190,9 +2323,22 @@ func (l Library) renderHelpLine() string {
 }
 
 func (l Library) renderPlaylistView(playlistWidth, trackWidth, height int) string {
-	col1 := l.renderPlaylistColumn(playlistWidth, height)
-	col2 := l.renderTrackColumn(trackWidth, height)
+	return l.renderTwoPaneView(
+		l.renderPlaylistColumn(playlistWidth, height),
+		l.renderTrackColumn(trackWidth, height),
+		playlistWidth, trackWidth, height,
+	)
+}
 
+func (l Library) renderFavoritesPlaylistView(leftWidth, trackWidth, height int) string {
+	return l.renderTwoPaneView(
+		l.renderArtistList(leftWidth, height),
+		l.renderTrackColumn(trackWidth, height),
+		leftWidth, trackWidth, height,
+	)
+}
+
+func (l Library) renderTwoPaneView(col1, col2 string, leftWidth, trackWidth, height int) string {
 	sep1 := l.styles.MutedStyle.Render("│")
 	if l.focusPane == FocusArtists || l.focusPane == FocusTracks {
 		sep1 = l.styles.AccentStyle.Render("│")
@@ -2211,7 +2357,7 @@ func (l Library) renderPlaylistView(playlistWidth, trackWidth, height int) strin
 		if i < len(col2Lines) {
 			c2 = col2Lines[i]
 		}
-		c1 = l.padOrTruncateLine(c1, playlistWidth)
+		c1 = l.padOrTruncateLine(c1, leftWidth)
 		c2 = l.padOrTruncateLine(c2, trackWidth)
 		b.WriteString(c1)
 		b.WriteString(" ")
@@ -2417,6 +2563,9 @@ func (l Library) renderAlbumColumn(width, height int) string {
 
 func (l Library) renderTrackColumn(width, height int) string {
 	if len(l.albumTracks) == 0 {
+		if l.favoritesPlaylistLayout() {
+			return l.styles.MutedStyle.Render("  Select an artist")
+		}
 		if l.browseMode == BrowsePlaylists {
 			return l.styles.MutedStyle.Render("  Select a playlist")
 		}
@@ -2443,7 +2592,12 @@ func (l Library) renderTrackColumn(width, height int) string {
 		dur := t.GetDurationFormatted()
 		title := t.Title
 		label := ""
-		if l.browseMode == BrowsePlaylists {
+		if l.favoritesPlaylistLayout() {
+			if t.Starred {
+				title = "\u2b50 " + title
+			}
+			label = fmt.Sprintf("%2d. %s", idx+1, title)
+		} else if l.browseMode == BrowsePlaylists {
 			artist := t.Artist
 			if artist == "" {
 				artist = t.AlbumArtist

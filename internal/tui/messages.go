@@ -28,9 +28,18 @@ type subsonicMusicFoldersMsg struct {
 }
 
 type subsonicAlbumIndexMsg struct {
-	ids map[string]struct{}
-	err error
+	ids  map[string]struct{}
+	scan *api.ScanStatus
+	seq  int
+	err  error
 }
+
+type subsonicScanStatusMsg struct {
+	status *api.ScanStatus
+	err    error
+}
+
+type subsonicScanStatusPollMsg struct{}
 
 type subsonicPlaylistTrackSearchMsg struct {
 	query  string

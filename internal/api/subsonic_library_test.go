@@ -135,3 +135,37 @@ func TestGetAlbumList2PageFilteredPaginates(t *testing.T) {
 		t.Fatalf("offsets = %v, want [\"\" \"2\"]", offsets)
 	}
 }
+
+func TestGetScanStatusParsesResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Path; got != "/rest/getScanStatus.view" {
+			t.Errorf("path = %q, want /rest/getScanStatus.view", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"subsonic-response": {
+				"status": "ok",
+				"version": "1.16.1",
+				"scanStatus": {
+					"scanning": false,
+					"count": 42,
+					"lastScan": "2026-08-01T10:00:00Z"
+				}
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	c, err := NewSubsonicClient(srv.URL, "u", "p", "Navidrome", "ND")
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := c.GetScanStatus()
+	if err != nil {
+		t.Fatalf("GetScanStatus: %v", err)
+	}
+	want := &ScanStatus{Scanning: false, Count: 42, LastScan: "2026-08-01T10:00:00Z"}
+	if !reflect.DeepEqual(status, want) {
+		t.Fatalf("status = %#v, want %#v", status, want)
+	}
+}

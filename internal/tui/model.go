@@ -83,6 +83,10 @@ type Model struct {
 	albumIndexLoading bool
 	albumIndexErr     error
 	albumIndexAt      time.Time
+	albumIndexScan    string
+	albumIndexSeq     int
+	scanPolling       bool
+	navidromeScanning bool
 	deferredArtistID  string
 
 	playlist     []models.Track
