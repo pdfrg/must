@@ -245,7 +245,7 @@ func (p Playlist) albumIsMultiDisc() map[string]bool {
 }
 
 func albumKey(t models.Track) string {
-	return t.Artist + " - " + t.Album
+	return t.EffectiveArtist() + " - " + t.Album
 }
 
 func formatTrackNum(t models.Track, idx int, multiDisc bool) string {
